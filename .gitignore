@@ -19,6 +19,9 @@
 !/scripts/
 !/docs/
 !/icons/
+# use-cases/: customer-facing tutorials and kits. Must stay free of customer information —
+# `npm run check:public` enforces it (see use-cases/README.md).
+!/use-cases/
 
 # .claude/: only the ts-css-finder skill (headless rules_UNSTABLE selector finder); the rest of the
 # agent org stays local.

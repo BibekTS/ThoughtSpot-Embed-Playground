@@ -16,7 +16,8 @@
     "vendor-sdk": "node scripts/vendor-sdk.mjs",
     "register-webhook": "node scripts/register-webhook.mjs",
     "schedule-liveboard": "node scripts/schedule-liveboard.mjs",
-    "simulate-webhook": "node scripts/simulate-webhook.mjs"
+    "simulate-webhook": "node scripts/simulate-webhook.mjs",
+    "check:public": "node scripts/check-public-docs.mjs"
   },
   "engines": {
     "node": ">=20"
