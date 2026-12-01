@@ -18,29 +18,26 @@
  *   Company City, Company State, Company Postal, <Remitter> Address 1..4 (see REMIT_COLUMNS),
  *   Pay Invoice Line Descr, Net Amount (USD)
  *
- * USAGE (Visual Embed SDK):
+ * USAGE (Visual Embed SDK 1.25.0+ / ThoughtSpot 9.10.0+). Full guide: README.md in this kit.
  *
  *   import { LiveboardEmbed, EmbedEvent, CustomActionsPosition, CustomActionTarget }
  *     from '@thoughtspot/visual-embed-sdk';
- *   import { downloadInvoicePdf2 } from './invoice-pdf-2.js';
+ *   import { exportInvoicesPdf } from './invoice-pdf-2.js';
  *
- *   const ACTION_ID = 'download-invoice-pdf-2';
+ *   const ACTION_ID = 'download-invoice-pdf';
  *   const embed = new LiveboardEmbed('#embed', {
  *     liveboardId: '<LIVEBOARD_GUID>',
- *     customActions: [{ id: ACTION_ID, name: 'Download invoice pdf 2',
+ *     customActions: [{ id: ACTION_ID, name: 'Download invoice PDF',
  *       position: CustomActionsPosition.MENU, target: CustomActionTarget.LIVEBOARD }],
  *   });
  *   embed.on(EmbedEvent.CustomAction, async (payload) => {
- *     if (payload.data?.id !== ACTION_ID) return;
- *     // A Liveboard-level action carries no viz session: ask the embed for one.
- *     const svc = await embed.getAnswerService('<INVOICE_VIZ_GUID>');
- *     const { invoices, rows, truncated } = await downloadInvoicePdf2(svc);
- *     if (truncated) alert(`Only the first ${rows} rows were exported; totals are partial.`);
+ *     if ((payload?.id ?? payload?.data?.id) !== ACTION_ID) return;
+ *     const { invoices, rows, truncated } =
+ *       await exportInvoicesPdf(embed, payload, { vizId: '<INVOICE_VIZ_GUID>' });
+ *     if (!invoices) alert('No rows to export.');
+ *     else if (truncated) alert(`Only the first ${rows} rows were exported; totals are partial.`);
  *   });
  *   embed.render();
- *
- *   (A viz-level action — target: CustomActionTarget.VIZ — already carries a session:
- *    pass payload.answerService straight to downloadInvoicePdf2.)
  */
 
 /* PAGE OPTIONS. 1in = 72pt in PDF space. */
@@ -499,7 +496,43 @@ export function downloadInvoicesPdf(docs) {
   setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
 
-// One call from the CustomAction handler: fetch every row, group, build, download.
+// Get a data session (AnswerService) for the invoice visualization.
+//  - vizId given: ONLY that visualization. If it can't be loaded this throws; it never falls back
+//    to another tile, because a PDF of the wrong tile is worse than an error.
+//  - no vizId: the session the event already carries (viz-level actions), else the first
+//    visualization on the Liveboard that returns a session. Fine for a one-viz Liveboard only.
+export async function getInvoiceAnswerService(embed, payload, vizId = '') {
+  const hasSession = (svc) => !!svc?.getSession?.()?.sessionId;
+  if (vizId) {
+    const svc = await embed.getAnswerService(vizId);
+    if (hasSession(svc)) return svc;
+    throw new Error(`Could not load a data session for visualization ${vizId}.`);
+  }
+  const fromEvent = payload?.answerService || payload?.data?.answerService;
+  if (hasSession(fromEvent)) return fromEvent;
+  const d = payload?.data ?? payload ?? {};
+  const ids = [];
+  (d.pinboardDetails?.containers || []).forEach((c) => {
+    [c.id, c.refVizId, c.answerId].forEach((x) => { if (x && !ids.includes(x)) ids.push(x); });
+  });
+  ids.push(undefined); // last resort: let ThoughtSpot pick (works when the Liveboard has one viz)
+  for (const id of ids) {
+    try {
+      const svc = await embed.getAnswerService(id);
+      if (hasSession(svc)) return svc;
+    } catch (_) { /* try the next one */ }
+  }
+  throw new Error('No visualization on this Liveboard returned a data session.');
+}
+
+// The whole flow from a CustomAction handler: session → rows → invoices → PDF download.
+// Returns { invoices, rows, truncated }; invoices === 0 means nothing was downloaded.
+export async function exportInvoicesPdf(embed, payload, { vizId = '' } = {}) {
+  const svc = await getInvoiceAnswerService(embed, payload, vizId);
+  return downloadInvoicePdf2(svc);
+}
+
+// One call when you already hold an AnswerService: fetch every row, group, build, download.
 // Returns { invoices, rows, truncated } so the caller can tell the user about a capped export.
 export async function downloadInvoicePdf2(answerService) {
   const { rows, schema, truncated } = await fetchAllRows(answerService);
