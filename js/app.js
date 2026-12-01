@@ -3732,6 +3732,19 @@ function buildEmbedCustomActions(s) {
       position: CustomActionsPosition.MENU,                   // liveboard "…" (More) overflow menu
       target: CustomActionTarget.LIVEBOARD,
     });
+    // The two fixed-layout builders stay available next to the auto one, for forcing a layout.
+    actions.push({
+      id: PDF_ACTION_ID,
+      name: 'Download invoice pdf',
+      position: CustomActionsPosition.MENU,
+      target: CustomActionTarget.LIVEBOARD,
+    });
+    actions.push({
+      id: PDF2_ACTION_ID,
+      name: 'Download invoice pdf 2',
+      position: CustomActionsPosition.MENU,
+      target: CustomActionTarget.LIVEBOARD,
+    });
   }
   // "Date" — a PRIMARY toolbar button (host-side date filter). Only injected when enabled in Display
   // options. The CustomAction dispatcher routes DATE_ACTION_ID → openDatePicker(), which applies
