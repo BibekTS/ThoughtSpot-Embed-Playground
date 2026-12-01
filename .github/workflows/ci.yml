@@ -68,6 +68,21 @@ jobs:
             echo "OK $f"
           done
 
+  # use-cases/ is sent to customers as-is. scripts/check-public-docs.mjs is allowlist-based, so it
+  # needs no list of customer names: only approved hosts/links, example.* emails, and capitalised
+  # words a person approved into use-cases/.allowed-words pass. Also fails on GUIDs, tokens and
+  # kit copies that drifted from js/.
+  public-docs:
+    name: public-docs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: use-cases/ holds no customer information
+        run: node scripts/check-public-docs.mjs
+
   boot:
     name: boot
     runs-on: ubuntu-latest

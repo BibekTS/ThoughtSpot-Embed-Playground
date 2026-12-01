@@ -32,31 +32,48 @@ This folder is public. Anything added here must be safe to send to **any** custo
 
 ## The check
 
-`npm run check:public` runs `scripts/check-public-docs.mjs` over this folder. It fails on:
+`npm run check:public` runs `scripts/check-public-docs.mjs` over this folder. It works from an
+**allowlist**: rather than looking for known customer names, it lets through only what has been
+approved and fails on everything else. It needs no list of customers, so it also catches a customer
+nobody thought to list.
 
-| Check | Catches |
-| --- | --- |
-| Denylist | Customer names listed in your local `.public-denylist` file (never committed) or in the `PUBLIC_DENYLIST` environment variable |
-| Links | Microsoft Teams, Outlook and SharePoint links |
-| Emails | Any address not at `example.com`, `example.org` or `example.net` |
-| Cluster hosts | Any `*.thoughtspot.cloud` or `*.thoughtspotdev.cloud` host except `your-instance` |
-| Object ids | Any real-looking GUID. Use placeholders instead |
-| Tokens | Anything that looks like a JWT or bearer token |
-| Copies in sync | A kit's copy of a script that has drifted from the app's version in `js/` |
+| Check | Passes | Fails on |
+| --- | --- | --- |
+| Words | Capitalised words in `use-cases/.allowed-words` | Any other capitalised word, for example a company or person name |
+| Links and domains | `example.com`, `your-instance.thoughtspot.cloud`, ThoughtSpot's public sites, `github.com/thoughtspot/…`, the SDK CDNs | Any other host, for example a customer's site, cluster or a Teams link |
+| Emails | Addresses at `example.com`, `example.org` or `example.net` | Any other address |
+| Object ids | Placeholders such as `<your-liveboard-id>` | Any real-looking GUID |
+| Tokens | — | Anything that looks like a JWT or bearer token |
+| Copies in sync | A kit script identical to the app's version in `js/` | A copy that has drifted |
 
-Images (PNG, JPG, GIF, WebP) can't be scanned, so the check lists them for a manual review.
+Text inside PDFs is checked too. Images (PNG, JPG, GIF, WebP) can't be scanned, so the check
+lists them for a manual review.
 
-### Setting up the denylist
+### Adding a new tutorial
 
-Customer names must never be written into the repository, including in the check itself. Keep
-them in a local file instead:
+New pages bring new words, so the first run fails and lists them:
 
-```bash
-# .public-denylist — one name per line, case-insensitive. Lines starting with # are ignored.
-# This file is gitignored; it never leaves your machine.
-Some Customer Inc
-somecustomer
+```
+use-cases/my-tutorial/README.md:12  unapproved word: Waterfall
 ```
 
-On a CI server, put the same list in a `PUBLIC_DENYLIST` secret, one name per line. If neither is
-set, the check still runs the other rules and warns that the customer-name check was skipped.
+1. Read the list. Make sure none is a customer, company, person or product name that shouldn't be
+   public. If one is, replace it with sample data (Acme, Globex, Example Services).
+2. Approve the rest:
+
+   ```bash
+   npm run check:public -- --approve-words
+   ```
+
+3. Commit `use-cases/.allowed-words` with your change. The new words show up in the pull request,
+   so the reviewer can check them too.
+
+To allow a new link host, add it to `ALLOWED_HOSTS` at the top of
+`scripts/check-public-docs.mjs`.
+
+### Optional: a local list of customer names
+
+As an extra safety net, you can keep customer names in a `.public-denylist` file in the
+repository root, one per line. The file is gitignored and never leaves your machine. The check
+then also fails on those names wherever they appear, including in lower case and in the middle of
+words. CI doesn't need it.
