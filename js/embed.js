@@ -17,16 +17,17 @@ import {
   EmbedEvent,
   Page,
   HostEvent,
+  SpotterExperienceVersion,
   Action,
   RuntimeFilterOp,
   CustomActionsPosition,
   CustomActionTarget,
   startAutoMCPFrameRenderer,
   getInitConfig,
-// TS-SDK-VERSION: 1.49.0 — must equal ts-sdk-version.json (smoke-test asserts it; ts-watch bumps
+// TS-SDK-VERSION: 1.55.0 — must equal ts-sdk-version.json (smoke-test asserts it; ts-watch bumps
 // marker + URL + JSON together). If you switch to the self-hosted /vendor/ URL, KEEP this marker:
 // it is what the pin checks read once the version is gone from the import path.
-} from 'https://unpkg.com/@thoughtspot/visual-embed-sdk@1.49.0/dist/tsembed.es.js';
+} from 'https://unpkg.com/@thoughtspot/visual-embed-sdk@1.55.0/dist/tsembed.es.js';
 
 // Base URL for our own backend (token service, write-back, filter proxy).
 // Empty string → same-origin (when the page is served by server.js). Set window.TS_API_BASE
@@ -216,6 +217,23 @@ function _extractErrorMessage(e) {
   return msg ?? JSON.stringify(e);
 }
 
+/**
+ * New Spotter experience (SDK 1.53+, cluster 26.11+). The Display options store the experience as the
+ * enum KEY ('SPOTTER_2026_11') and "Open Spotter panel on load" as a top-level boolean; the SDK wants
+ * the enum VALUE and the boolean nested in spotterChatConfig. An unknown key is dropped (own keys only,
+ * so a shared link's 'constructor' can't resolve to Object) — the SDK would silently fall back anyway.
+ */
+function mapSpotterFlags(flags) {
+  if (!('spotterExperienceVersion' in flags) && !('openSpotterOnLiveboardByDefault' in flags)) return flags;
+  const { spotterExperienceVersion: ver, openSpotterOnLiveboardByDefault: open, ...rest } = flags;
+  const known = typeof ver === 'string' && Object.prototype.hasOwnProperty.call(SpotterExperienceVersion, ver);
+  return {
+    ...rest,
+    ...(known && { spotterExperienceVersion: SpotterExperienceVersion[ver] }),
+    ...(typeof open === 'boolean' && { spotterChatConfig: { openSpotterOnLiveboardByDefault: open } }),
+  };
+}
+
 export function doRender(section, config, callbacks, options = {}) {
   const { onDone, onError, onEvent } = callbacks;
   const { hiddenActions = [], disabledActions = [], disabledActionReason = '', customActions = [], runtimeParameters = [], flags: flagsIn = {}, spotterQuery } = options;
@@ -224,10 +242,10 @@ export function doRender(section, config, callbacks, options = {}) {
   // that every embed constructor spreads, so it applies across all embed types.
   // disabledActionReason is likewise a base ViewConfig option (the hover tooltip for every disabled action),
   // so fold it in here too — a fresh object each time, never mutating the caller's state.flags reference.
-  const flags = {
+  const flags = mapSpotterFlags({
     ...(config._exposeTranslationIDs ? { ...flagsIn, exposeTranslationIDs: true } : flagsIn),
     ...(disabledActionReason ? { disabledActionReason } : {}),
-  };
+  });
   // Drop any parameter rows with an empty name — a blank entry causes ThoughtSpot's
   // Pinboard__setMultipleParameterOverride to return "Invalid ContextRequest".
   const validParams = runtimeParameters.filter(p => p.name && String(p.name).trim() !== '');
