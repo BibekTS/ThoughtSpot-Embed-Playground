@@ -42,19 +42,20 @@ const LIVEBOARD_FLAG_KEYS = [
   'isLiveboardCompactHeaderEnabled', 'hideIrrelevantChipsInLiveboardTabs', 'coverAndFilterOptionInPDF',
   'isLiveboardXLSXCSVDownloadEnabled', 'isContinuousLiveboardPDFEnabled', 'isLiveboardMasterpiecesEnabled',
   'isEnhancedFilterInteractivityEnabled', 'isCentralizedLiveboardFilterUXEnabled',
+  'spotterExperienceVersion', 'openSpotterOnLiveboardByDefault',
 ];
 const FLAG_KEYS = {
   search: new Set(['collapseDataSources', 'hideDataSources', 'enableSearchAssist',
     'focusSearchBarOnRender', 'hideResults', 'forceTable']),
   spotter: new Set(['disableSourceSelection', 'hideSourceSelection', 'hideSampleQuestions',
     'updatedSpotterChatPrompt', 'enablePastConversationsSidebar', 'enableStopAnswerGenerationEmbed',
-    'showSpotterLimitations']),
+    'showSpotterLimitations', 'spotterExperienceVersion']),
   liveboard: new Set(LIVEBOARD_FLAG_KEYS),
   'liveboard-custom': new Set(LIVEBOARD_FLAG_KEYS),
   'ai-highlights': new Set(LIVEBOARD_FLAG_KEYS),
   viz: new Set(['fullHeight', 'hideLiveboardHeader', 'enableVizTransformations']),
   fullapp: new Set(['showPrimaryNavbar', 'hideHamburger', 'disableProfileAndHelp',
-    'hideObjectSearch', 'pageId']),
+    'hideObjectSearch', 'pageId', 'spotterExperienceVersion', 'openSpotterOnLiveboardByDefault']),
 };
 FLAG_KEYS['spotter-audience'] = FLAG_KEYS.spotter; // Audience builder is a SpotterEmbed — same flags
 

@@ -76,10 +76,10 @@ const ACTIONS = {
   search:   [...VIZ_DOWNLOAD_ACTIONS, 'Edit', 'Share', 'Pin', 'DrillDown', 'ShowUnderlyingData', 'SpotIQAnalyze'],
   spotter:  ['Share', 'Pin', 'SpotIQAnalyze'],
   liveboard: [...LB_DOWNLOAD_ACTIONS, ...VIZ_DOWNLOAD_ACTIONS,
-    'Edit', 'MakeACopy', 'Share', 'Pin', 'Explore', 'DrillDown', 'ShowUnderlyingData', 'LiveboardInfo', 'LiveboardUsers', 'SpotIQAnalyze', 'AskAi', 'PersonalizedViewsDropdown', 'AddToFavorites'],
+    'Edit', 'MakeACopy', 'Share', 'Pin', 'Explore', 'DrillDown', 'ShowUnderlyingData', 'LiveboardInfo', 'LiveboardUsers', 'SpotIQAnalyze', 'AskAi', 'SpotterOnLiveboard', 'EditLiveboard', 'EditVisualization', 'PersonalizedViewsDropdown', 'AddToFavorites'],
   viz:      [...VIZ_DOWNLOAD_ACTIONS, 'Share', 'Pin', 'Explore', 'DrillDown', 'ShowUnderlyingData', 'SpotIQAnalyze'],
   fullapp:  [...LB_DOWNLOAD_ACTIONS, ...VIZ_DOWNLOAD_ACTIONS,
-    'Edit', 'MakeACopy', 'Share', 'Pin', 'Explore', 'DrillDown', 'ShowUnderlyingData', 'LiveboardInfo', 'LiveboardUsers', 'SpotIQAnalyze', 'AskAi', 'PersonalizedViewsDropdown', 'AddToFavorites'],
+    'Edit', 'MakeACopy', 'Share', 'Pin', 'Explore', 'DrillDown', 'ShowUnderlyingData', 'LiveboardInfo', 'LiveboardUsers', 'SpotIQAnalyze', 'AskAi', 'SpotterOnLiveboard', 'EditLiveboard', 'EditVisualization', 'PersonalizedViewsDropdown', 'AddToFavorites'],
 };
 ACTIONS['liveboard-custom'] = ACTIONS.liveboard;
 ACTIONS['ai-highlights'] = ACTIONS.liveboard;
@@ -103,8 +103,15 @@ const ACTION_HINTS = {
   LiveboardInfo: 'Liveboard header: the “Show Liveboard details” menu item (author + created/updated timestamps). Opens a panel; not shown inline on the board.',
   MakeACopy: 'Liveboard header ⋯ menu: the “Make a copy” item that lets a viewer duplicate the whole board into their own editable copy. Hide to stop end users cloning the board.',
   ShowUnderlyingData: 'Right-click menu: “Show underlying data”. Hiding it here applies to the WHOLE embed (every viz on the board). To hide it on only specific visualizations, pin them in the Drill-through panel and use its “Hide "Show underlying data" too” toggle (a per-tile CSS rule).',
+  SpotterOnLiveboard: 'New Spotter experience (26.11): the Spotter button in the Liveboard header. Hide to remove the Spotter side panel entirely; disable to grey the button out. Needs SDK 1.53.0+.',
+  EditLiveboard: 'Edit on the Liveboard itself (header Edit), separately from per-visualization edit. Action.Edit still covers both. Entering edit mode closes the new Spotter panel. Needs SDK 1.54.0+.',
+  EditVisualization: 'Edit on an individual visualization (its ⋯ menu), separately from Liveboard edit. Action.Edit still covers both. Needs SDK 1.54.0+.',
   AskAi: 'The Spotter / “Ask AI” icon on a Liveboard or full app (SDK enum: Action.AskAi — there is no Action.Spotter). Disable it to grey the icon out; set a Disabled-action reason below for the “premium service, contact…” hover message.',
 };
+
+// SpotterExperienceVersion enum KEYS offered in the "Spotter experience" dropdown ('Standard' = omit the
+// option). embed.js maps the key to the enum value; add a key here when the SDK ships a new version.
+const SPOTTER_VERSIONS = ['Standard', 'SPOTTER_2026_11'];
 
 // Per-embed display flags (the old gear schema, kept as-is but now in the inspector).
 const DISPLAY = {
@@ -124,6 +131,7 @@ const DISPLAY = {
     ['enablePastConversationsSidebar', 'Chat history sidebar', false],
     ['enableStopAnswerGenerationEmbed', 'Stop-generation button', false],
     ['showSpotterLimitations', 'Show limitations text', false],
+    ['spotterExperienceVersion', 'Spotter experience', 'Standard', SPOTTER_VERSIONS],
   ],
   liveboard: [
     ['fullHeight', 'Full height', false],
@@ -139,6 +147,8 @@ const DISPLAY = {
     ['isLiveboardMasterpiecesEnabled', 'Styling & grouping (Masterpieces)', true],
     ['isEnhancedFilterInteractivityEnabled', 'Enhanced filter interactivity', false],
     ['isCentralizedLiveboardFilterUXEnabled', 'Centralized filter UX (v2)', false],
+    ['spotterExperienceVersion', 'Spotter experience', 'Standard', SPOTTER_VERSIONS],
+    ['openSpotterOnLiveboardByDefault', 'Open Spotter panel on load', true],
   ],
   viz: [
     ['fullHeight', 'Full height', false],
@@ -151,6 +161,8 @@ const DISPLAY = {
     ['disableProfileAndHelp', 'Hide profile & help', false],
     ['hideObjectSearch', 'Hide object search', false],
     ['pageId', 'Start page', 'Home', ['Home', 'Liveboards', 'Answers', 'Data', 'SpotterPage']],
+    ['spotterExperienceVersion', 'Spotter experience', 'Standard', SPOTTER_VERSIONS],
+    ['openSpotterOnLiveboardByDefault', 'Open Spotter panel on load', true],
   ],
 };
 
@@ -196,6 +208,9 @@ const HINTS = {
   disableProfileAndHelp: 'Hide the profile avatar and help menu in the top-right.',
   hideObjectSearch: 'Hide the global object search box in the nav bar.',
   pageId: 'Which page the full-app embed opens on first.',
+  // new Spotter experience (Liveboard / full app / Spotter)
+  spotterExperienceVersion: 'Load the new Spotter experience (spotterExperienceVersion: SpotterExperienceVersion.SPOTTER_2026_11) — on a Liveboard, a Spotter side panel next to the board. Off (Standard) by default. Needs SDK 1.53.0+ / cluster 26.11.0.cl+ AND an admin to enable it (Admin › ThoughtSpot AI › Choose Spotter 3 Liveboard experience › Liveboard side panel (New)); otherwise it silently falls back to the standard view.',
+  openSpotterOnLiveboardByDefault: 'New Spotter experience only: open the Spotter side panel when the Liveboard loads (spotterChatConfig.openSpotterOnLiveboardByDefault, default on). Turn off to load with the panel closed — users open it from the Spotter button. Needs SDK 1.53.0+.',
 };
 
 // Runtime-filter operators, scoped by column data type so the UI offers a clean, type-appropriate
@@ -3529,6 +3544,9 @@ function sectionDisplay(s) {
   // feature the CLUSTER already allows — the Spotter experience (2 / 3) must be enabled instance-side.
   if (s.section === 'spotter' || s.section === 'spotter-audience') {
     c.appendChild(el('div', 'sec-note', 'The Spotter 3 chat interface, chat-history sidebar, stop-generation and limitations options only take effect when the matching Spotter experience is enabled on your ThoughtSpot cluster — the SDK flag surfaces the feature, the instance must already allow it.'));
+  }
+  if ((s.flags[s.section] || {}).spotterExperienceVersion) {
+    c.appendChild(el('div', 'sec-note', 'New Spotter experience (26.11): needs an admin to enable it under <strong>Admin › ThoughtSpot AI › Choose Spotter 3 Liveboard experience › Liveboard side panel (New)</strong>, otherwise the embed silently shows the standard view. In this experience the chat-history sidebar and conversation-sharing settings have no effect.'));
   }
   // "Show shared-with users" — the strip of viewer avatars in the Liveboard header: the people the
   // board is shared with / who have viewed it (ThoughtSpot's "recently visited / social proof"
@@ -8485,6 +8503,7 @@ function generateCode() {
   if (!lockOn && (s.activeFilters.length || cfbActiveFilters.length || drillAction || dateBtn || dtPointDrill)) importNames.push('HostEvent', 'RuntimeFilterOp');
   if (!lockOn && (hiddenActionKeys(s).length || s.disabledActions.length)) importNames.push('Action');
   if (s.section === 'fullapp') importNames.push('Page');
+  if (SPOTTER_VERSIONS.slice(1).includes((s.flags[s.section] || {}).spotterExperienceVersion)) importNames.push('SpotterExperienceVersion');
   if (s.section === 'spotter-audience') importNames.push('CustomActionsPosition', 'CustomActionTarget');
   if (s.section === 'ai-highlights') importNames.push('HostEvent');
   if (plbOn) importNames.push('HostEvent');
@@ -8575,7 +8594,11 @@ function generateCode() {
     if (s.answerId) { pinnedKeys.add('answerId'); pinnedKeys.add('hideSearchBar'); }
     else { pinnedKeys.add('liveboardId'); pinnedKeys.add('vizId'); }
   }
-  Object.entries(s.flags[s.section] || {}).forEach(([k, v]) => { if (pinnedKeys.has(k)) return; if (k === 'visibleVizs' && displayByInitialConfig(s).visibleVizs) return; if (k === 'isLiveboardMasterpiecesEnabled' && v === true) return; opt.push(`  ${k}: ${JSON.stringify(v)},`); });
+  Object.entries(s.flags[s.section] || {}).forEach(([k, v]) => { if (pinnedKeys.has(k)) return; if (k === 'visibleVizs' && displayByInitialConfig(s).visibleVizs) return; if (k === 'isLiveboardMasterpiecesEnabled' && v === true) return;
+    // Mirrors mapSpotterFlags() in embed.js: enum key → SpotterExperienceVersion.<KEY>, the panel toggle nests in spotterChatConfig.
+    if (k === 'spotterExperienceVersion') { if (SPOTTER_VERSIONS.slice(1).includes(v)) opt.push(`  spotterExperienceVersion: SpotterExperienceVersion.${v}, // new Spotter experience — needs cluster 26.11+ with it enabled by an admin`); return; }
+    if (k === 'openSpotterOnLiveboardByDefault') { if (typeof v === 'boolean') opt.push(`  spotterChatConfig: { openSpotterOnLiveboardByDefault: ${v} },`); return; }
+    opt.push(`  ${k}: ${JSON.stringify(v)},`); });
   if (hostActionsOn(s)) opt.push('  isLiveboardHeaderSticky: false, // else the sticky header draws a faded duplicate chip row once the native action row is hidden');
   if (hostHeaderOn(s)) opt.push('  showLiveboardTitle: false, // you render the title; keeps the native filter chips (hideLiveboardHeader would drop them)', '  hideTabPanel: false, // must stay false: true makes HostEvent.SetActiveTab a silent no-op');
   const hiddenKeys = hiddenActionKeys(s);
