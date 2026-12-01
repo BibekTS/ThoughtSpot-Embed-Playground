@@ -37,7 +37,7 @@ const RULES = [
   ...deny.map((term) => ({ name: 'customer name (denylist)', re: new RegExp(escapeRe(term), 'gi'), hide: true })),
   { name: 'Teams/Outlook/SharePoint link', re: /\b(?:teams\.microsoft\.com|outlook\.office(?:365)?\.com|[a-z0-9-]+\.sharepoint\.com)\S*/gi },
   { name: 'non-example email', re: /\b[A-Z0-9._%+-]+@(?!example\.(?:com|org|net)\b)[A-Z0-9.-]+\.[A-Z]{2,}\b/gi },
-  { name: 'real cluster host', re: /(?<![a-z0-9.-])(?!your-instance\.)[a-z0-9-]+(?:\.[a-z0-9-]+)*\.thoughtspot(?:dev)?\.cloud\b/gi },
+  { name: 'real cluster host', re: /(?<![a-z0-9.-])(?!your-instance\.)[a-z0-9-]+(?:\.[a-z0-9-]+)*\.thoughtspot(?:dev|staging)?\.cloud\b/gi },
   { name: 'real-looking GUID', re: /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi },
   { name: 'JWT/bearer token', re: /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]+)?/g },
 ];

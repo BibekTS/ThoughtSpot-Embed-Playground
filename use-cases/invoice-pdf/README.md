@@ -87,7 +87,7 @@ embed.on(EmbedEvent.CustomAction, async (payload) => {
   if (id !== PDF_ACTION_ID) return;
 
   try {
-    const { invoices, rows, truncated } = await exportInvoicesPdf(embed, payload, {
+    const { invoices, rows, truncated, badAmounts } = await exportInvoicesPdf(embed, payload, {
       vizId: '<your-invoice-viz-id>',               // see step 3
     });
     if (!invoices) {
@@ -95,6 +95,9 @@ embed.on(EmbedEvent.CustomAction, async (payload) => {
     } else if (truncated) {
       alert(`Only the first ${rows.toLocaleString()} rows were exported, so the Amount Due ` +
             'totals are partial. Filter the visualization and try again.');
+    } else if (badAmounts) {
+      alert(`${badAmounts} line amount(s) were not numbers and are not in the Amount Due. ` +
+            'The affected invoices say so on the page.');
     }
   } catch (err) {
     alert(`Could not create the PDF: ${err.message}`);   // replace with your app's notification
@@ -200,8 +203,8 @@ module builds those commands for every page, then wraps them in the standard PDF
 ### Step 6 — Download
 
 The PDF is turned into a `Blob` and downloaded as `invoices.pdf` through a temporary link. The
-call returns `{ invoices, rows, truncated }`, so your handler can tell the user when nothing was
-exported or the totals are partial.
+call returns `{ invoices, rows, truncated, badAmounts }`, so your handler can tell the user when
+nothing was exported or a total is partial.
 
 ---
 
@@ -291,7 +294,7 @@ example to build a CSV from the same rows or upload the PDF instead of downloadi
 
 | Function | Returns / does |
 | --- | --- |
-| `exportInvoicesPdf(embed, payload, { vizId })` | Steps 2–6. Returns `{ invoices, rows, truncated }` |
+| `exportInvoicesPdf(embed, payload, { vizId })` | Steps 2–6. Returns `{ invoices, rows, truncated, badAmounts }` |
 | `getInvoiceAnswerService(embed, payload, vizId)` | Step 2. Returns an `AnswerService` |
 | `downloadInvoicePdf2(answerService)` | Steps 3–6, when you already have an `AnswerService` |
 | `fetchAllRows(answerService, pageSize = 1000)` | Step 3. Returns `{ rows, schema, truncated }` |
@@ -306,6 +309,7 @@ example to build a CSV from the same rows or upload the PDF instead of downloadi
 | `vizId` is wrong or the visualization can't be loaded | Throws `Could not load a data session for visualization <id>.` |
 | No `vizId`, and no visualization returns a session | Throws `No visualization on this Liveboard returned a data session.` |
 | The visualization has no rows | Nothing downloads; returns `invoices: 0` |
+| A line amount isn't a number | Text amounts such as `$1,234.50`, `1,234.50` and `(1,234.50)` are read correctly. Anything else (for example `N/A`) prints as given, is **left out** of the total, and the total reads **"Amount Due (partial)"** with a note saying how many lines were excluded. The call returns `badAmounts` > 0. Tell the user |
 | More than 50,000 rows | The PDF is still created, but each total reads **"Amount Due (partial)"** with an **INCOMPLETE EXPORT** note, and the call returns `truncated: true`. Tell the user |
 | Characters outside Western European text (for example Chinese, Arabic, emoji, or the € sign) | Print as `?`, because the standard PDF fonts can't show them |
 | Logos or images | Not supported by the built-in writer. To add them, keep steps 1–4 and draw the PDF with a library such as jsPDF |

@@ -224,6 +224,20 @@ const isDimension = (t) => { const u = String(t).toUpperCase(); return u === 'AT
 // Currency like "$26,208.34", negatives as "($1,945.66)" (accounting style).
 const usdAcct = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', currencySign: 'accounting' });
 
+// Amount cell → number. Accepts numbers and text such as "$1,234.50", "1,234.50", "-12" or the
+// accounting form "(1,234.50)". Blank → 0. Anything else → NaN, which the PDF flags on the page
+// rather than silently counting as 0 (an understated Amount Due is worse than a visible warning).
+function parseAmount(v) {
+  if (v === '' || v == null) return 0;
+  if (typeof v === 'number') return Number.isFinite(v) ? v : NaN;
+  let t = String(v).trim();
+  const neg = /^\(.*\)$/.test(t);
+  if (neg) t = t.slice(1, -1);
+  t = t.replace(/^USD/i, '').replace(/[$,\s]/g, '');
+  const n = t === '' ? NaN : Number(t);
+  return Number.isFinite(n) ? (neg ? -n : n) : NaN;
+}
+
 // Epoch → MM/DD/YYYY in UTC. fetchData returns Day(...) buckets as epoch SECONDS; the chart got
 // milliseconds — accept both. Non-numeric values (already-formatted dates) pass through.
 function epochToDateString(v) {
@@ -329,16 +343,21 @@ export function groupInvoices(rows, schema = [], { truncated = false } = {}) {
   const rankOf = new Map(DESCRIPTION_ORDER.map((d, i) => [normDesc(d), i]));
   const rank = (it) => rankOf.get(normDesc(it.descr)) ?? DESCRIPTION_ORDER.length;
 
-  return [...invoices.values()].sort(byDate).map(({ sortTime, ...inv }) => ({
-    ...inv,
-    items: inv.items.slice().sort((a, b) => rank(a) - rank(b)),
-    amountLabel: C.amt || 'Net Amount (USD)',
-    totalLabel: truncated ? 'Amount Due (partial)' : 'Amount Due',
-    note: truncated
-      ? `INCOMPLETE EXPORT — capped at ${MAX_PDF_ROWS.toLocaleString()} rows; totals cover only the rows listed.`
-      : '',
-    footerRight: BILLING_NOTE,
-  }));
+  return [...invoices.values()].sort(byDate).map(({ sortTime, ...inv }) => {
+    const badAmounts = inv.items.filter((it) => Number.isNaN(parseAmount(it.amt))).length;
+    return {
+      ...inv,
+      items: inv.items.slice().sort((a, b) => rank(a) - rank(b)),
+      amountLabel: C.amt || 'Net Amount (USD)',
+      totalLabel: truncated || badAmounts ? 'Amount Due (partial)' : 'Amount Due',
+      badAmounts,
+      notes: [
+        truncated && `INCOMPLETE EXPORT — capped at ${MAX_PDF_ROWS.toLocaleString()} rows; totals cover only the rows listed.`,
+        badAmounts && `${badAmounts} line amount(s) are not numbers and are NOT included in the Amount Due.`,
+      ].filter(Boolean),
+      footerRight: BILLING_NOTE,
+    };
+  });
 }
 
 function buildInvoicePdf(list) {
@@ -381,7 +400,8 @@ function buildInvoicePdf(list) {
     while (s.length > 1 && widthOf(s + '…', size, w) > maxW) s = s.slice(0, -1);
     return s + '…';
   };
-  const money = (v) => { const n = Number(v); return v === '' || v == null || !isFinite(n) ? String(v ?? '') : usdAcct.format(n); };
+  // Unreadable amounts print as given, so the reader sees exactly what was excluded from the total.
+  const money = (v) => { if (v === '' || v == null) return ''; const n = parseAmount(v); return Number.isNaN(n) ? String(v) : usdAcct.format(n); };
 
   const streams = [];
   list.forEach((inv) => {
@@ -428,7 +448,8 @@ function buildInvoicePdf(list) {
       line(M, ty + 9, RX, ty + 9, 0.61, 0.8);
       const descMaxW = (RX - M) * 0.7 - PADX;
       chunk.forEach((it) => {
-        total += Number(it.amt) || 0;
+        const n = parseAmount(it.amt);
+        if (!Number.isNaN(n)) total += n;
         ty += rowH;
         text(M + PADX, ty, fit(it.descr, descMaxW, 10, 'n'), 10, 'n');
         rtext(RX - PADX, ty, money(it.amt), 10, 'n', SOFT);
@@ -443,7 +464,7 @@ function buildInvoicePdf(list) {
         rtext(RX - PADX, ty, amt, 12, 'b', INK);
         rtext(RX - PADX - amtW - 20, ty, inv.totalLabel, 12, 'b', INK);
         line(M, ty + 10, RX, ty + 10, 0.61, 0.8);
-        if (inv.note) text(M, ty + 28, inv.note, 9, 'b', [0.6, 0.1, 0.1]);
+        inv.notes.forEach((nt, i) => text(M, ty + 28 + i * 13, fit(nt, RX - M, 9, 'b'), 9, 'b', [0.6, 0.1, 0.1]));
       }
 
       // ---- footer: remit-to (left, first line bold) + billing note (right, italic) ----
@@ -526,7 +547,8 @@ export async function getInvoiceAnswerService(embed, payload, vizId = '') {
 }
 
 // The whole flow from a CustomAction handler: session → rows → invoices → PDF download.
-// Returns { invoices, rows, truncated }; invoices === 0 means nothing was downloaded.
+// Returns { invoices, rows, truncated, badAmounts }; invoices === 0 means nothing was downloaded,
+// badAmounts > 0 means some line amounts weren't numbers and were left out of Amount Due.
 export async function exportInvoicesPdf(embed, payload, { vizId = '' } = {}) {
   const svc = await getInvoiceAnswerService(embed, payload, vizId);
   return downloadInvoicePdf2(svc);
@@ -538,5 +560,6 @@ export async function downloadInvoicePdf2(answerService) {
   const { rows, schema, truncated } = await fetchAllRows(answerService);
   const docs = groupInvoices(rows, schema, { truncated });
   if (docs.length) downloadInvoicesPdf(docs);
-  return { invoices: docs.length, rows: rows.length, truncated };
+  const badAmounts = docs.reduce((n, d) => n + d.badAmounts, 0);
+  return { invoices: docs.length, rows: rows.length, truncated, badAmounts };
 }

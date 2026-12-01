@@ -6946,7 +6946,14 @@ async function handleInvoicePdf(payload, variant = 'statement') {
     // the user's face. A green "PDF downloaded" over a partial financial document is the failure mode.
     const rowNote = `${rows.length} row(s)${truncated ? ' (TRUNCATED at the export ceiling — totals are partial)' : ''}`;
     logEvent('CustomAction', `${truncated ? '⚠' : '✓'} ${label} — ${docs.length} ${inv ? 'invoice' : 'statement'}(s) from ${rowNote} → ${file}`);
-    if (truncated) {
+    // Invoice layout only: line amounts that aren't numbers are left out of Amount Due (and flagged
+    // on the page). Same rule as truncation — never a green "downloaded" over an understated total.
+    const badAmounts = inv ? docs.reduce((n, d) => n + (d.badAmounts || 0), 0) : 0;
+    if (badAmounts) {
+      logEvent('CustomAction', `⚠ ${label} — ${badAmounts} line amount(s) were not numbers and are excluded from Amount Due`);
+      done('⚠ PDF downloaded — partial', 'warn');
+      toast(`${label}: ${badAmounts} line amount(s) were not numbers, so they are NOT in the Amount Due. Each affected invoice says so on the page.${truncated ? ' The export was also capped at the row limit, so totals are partial for that reason too.' : ''}`, 'error');
+    } else if (truncated) {
       done('⚠ PDF downloaded — partial', 'warn');
       toast(`${label}: the viz has more rows than the export ceiling. The PDF covers the first ${rows.length.toLocaleString()} rows only, so its totals are PARTIAL — filter the viz down for a complete ${inv ? 'invoice' : 'statement'}.`, 'error');
     } else {
