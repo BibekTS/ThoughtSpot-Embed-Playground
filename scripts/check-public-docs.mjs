@@ -8,14 +8,17 @@
  * Customer names are NEVER stored in the repo. They come from a gitignored `.public-denylist`
  * (one per line, # comments) and/or the PUBLIC_DENYLIST env var (newline-separated; a CI secret).
  *
- * Usage: node scripts/check-public-docs.mjs [dir]   (default: use-cases)
+ * Usage: node scripts/check-public-docs.mjs [dir] [--require-denylist]   (default dir: use-cases)
+ *   --require-denylist  fail when no denylist is configured (CI: the PUBLIC_DENYLIST secret)
  */
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const ROOT = path.resolve(REPO, process.argv[2] || 'use-cases');
+const ARGS = process.argv.slice(2);
+const REQUIRE_DENYLIST = ARGS.includes('--require-denylist');
+const ROOT = path.resolve(REPO, ARGS.find((a) => !a.startsWith('--')) || 'use-cases');
 
 // Kit files that must stay byte-identical to the app's copy (kit path → app path, repo-relative).
 const SYNCED = {
@@ -84,7 +87,8 @@ for (const [kit, app] of Object.entries(SYNCED)) {
 }
 
 console.log(`check-public-docs: scanned ${files.length} file(s) in ${path.relative(REPO, ROOT)}/`);
-if (!deny.length) console.warn('  ⚠ no denylist (.public-denylist or PUBLIC_DENYLIST): customer-name check SKIPPED');
+if (!deny.length && REQUIRE_DENYLIST) failures.push('no denylist configured (.public-denylist or PUBLIC_DENYLIST) — customer names cannot be checked');
+else if (!deny.length) console.warn('  ⚠ no denylist (.public-denylist or PUBLIC_DENYLIST): customer-name check SKIPPED');
 else console.log(`  denylist: ${deny.length} term(s)`);
 if (images.length) console.warn(`  ⚠ review by hand (not scannable):\n${images.map((x) => '    - ' + x).join('\n')}`);
 if (failures.length) {

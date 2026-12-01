@@ -68,6 +68,23 @@ jobs:
             echo "OK $f"
           done
 
+  # use-cases/ is sent to customers as-is: fail on customer names, real hosts, GUIDs, tokens,
+  # meeting links and drifted kit copies (scripts/check-public-docs.mjs). Customer names come
+  # from the PUBLIC_DENYLIST secret (one per line) and are never stored in the repo;
+  # --require-denylist fails the job if that secret is missing rather than skipping the check.
+  public-docs:
+    name: public-docs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: use-cases/ holds no customer information
+        env:
+          PUBLIC_DENYLIST: ${{ secrets.PUBLIC_DENYLIST }}
+        run: node scripts/check-public-docs.mjs --require-denylist
+
   boot:
     name: boot
     runs-on: ubuntu-latest
