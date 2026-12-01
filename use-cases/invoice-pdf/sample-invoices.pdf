@@ -1,0 +1,142 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [8 0 R 9 0 R] /Count 2 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Oblique /Encoding /WinAnsiEncoding >>
+endobj
+6 0 obj
+<< /Length 3025 >>
+stream
+0.067 0.094 0.153 rg BT /F2 11 Tf 1 0 0 1 36.00 746.00 Tm (Invoice to) Tj ET
+0.122 0.161 0.216 rg BT /F1 10 Tf 1 0 0 1 36.00 729.00 Tm (Globex LLC) Tj ET
+0.122 0.161 0.216 rg BT /F1 10 Tf 1 0 0 1 36.00 715.00 Tm (42 Harbor Road) Tj ET
+0.122 0.161 0.216 rg BT /F1 10 Tf 1 0 0 1 36.00 701.00 Tm (Portsmouth NH 03801) Tj ET
+0.42 0.447 0.502 rg BT /F1 10 Tf 1 0 0 1 439.92 746.00 Tm (Invoice Number) Tj ET
+0.122 0.161 0.216 rg BT /F1 10 Tf 1 0 0 1 525.95 746.00 Tm (INV-1001) Tj ET
+0.42 0.447 0.502 rg BT /F1 10 Tf 1 0 0 1 454.37 731.00 Tm (Invoice Date) Tj ET
+0.122 0.161 0.216 rg BT /F1 10 Tf 1 0 0 1 525.95 731.00 Tm (01/01/2025) Tj ET
+0.42 0.447 0.502 rg BT /F1 10 Tf 1 0 0 1 440.47 716.00 Tm (Company Code) Tj ET
+0.122 0.161 0.216 rg BT /F1 10 Tf 1 0 0 1 525.95 716.00 Tm (GLX) Tj ET
+0.42 0.447 0.502 rg BT /F1 10 Tf 1 0 0 1 448.25 701.00 Tm (Pay End Date) Tj ET
+0.122 0.161 0.216 rg BT /F1 10 Tf 1 0 0 1 525.95 701.00 Tm (12/31/2024) Tj ET
+0.93 0.93 0.93 RG 0.70 w 517.95 757.00 m 517.95 697.00 l S
+0.61 0.61 0.61 RG 0.80 w 36.00 654.00 m 576.00 654.00 l S
+0.067 0.094 0.153 rg BT /F2 11 Tf 1 0 0 1 46.00 638.00 Tm (Description) Tj ET
+0.067 0.094 0.153 rg BT /F2 11 Tf 1 0 0 1 470.07 638.00 Tm (Net Amount \(USD\)) Tj ET
+0.61 0.61 0.61 RG 0.80 w 36.00 629.00 m 576.00 629.00 l S
+0.122 0.161 0.216 rg BT /F1 10 Tf 1 0 0 1 46.00 614.00 Tm (Service Fee) Tj ET
+0.216 0.255 0.318 rg BT /F1 10 Tf 1 0 0 1 529.85 614.00 Tm ($150.00) Tj ET
+0.82 0.82 0.82 RG 0.60 w 36.00 605.00 m 576.00 605.00 l S
+0.122 0.161 0.216 rg BT /F1 10 Tf 1 0 0 1 46.00 590.00 Tm (Benefits Fees) Tj ET
+0.216 0.255 0.318 rg BT /F1 10 Tf 1 0 0 1 521.51 590.00 Tm ($1,033.33) Tj ET
+0.82 0.82 0.82 RG 0.60 w 36.00 581.00 m 576.00 581.00 l S
+0.122 0.161 0.216 rg BT /F1 10 Tf 1 0 0 1 46.00 566.00 Tm (Earnings) Tj ET
+0.216 0.255 0.318 rg BT /F1 10 Tf 1 0 0 1 522.25 566.00 Tm ($8,736.11) Tj ET
+0.82 0.82 0.82 RG 0.60 w 36.00 557.00 m 576.00 557.00 l S
+0.122 0.161 0.216 rg BT /F1 10 Tf 1 0 0 1 46.00 542.00 Tm (FUTA Debt) Tj ET
+0.216 0.255 0.318 rg BT /F1 10 Tf 1 0 0 1 535.41 542.00 Tm ($14.00) Tj ET
+0.82 0.82 0.82 RG 0.60 w 36.00 533.00 m 576.00 533.00 l S
+0.122 0.161 0.216 rg BT /F1 10 Tf 1 0 0 1 46.00 518.00 Tm (Employer Taxes/Contributions) Tj ET
+0.216 0.255 0.318 rg BT /F1 10 Tf 1 0 0 1 529.85 518.00 Tm ($668.04) Tj ET
+0.82 0.82 0.82 RG 0.60 w 36.00 509.00 m 576.00 509.00 l S
+0.067 0.094 0.153 rg BT /F2 12 Tf 1 0 0 1 505.94 490.00 Tm ($10,601.48) Tj ET
+0.067 0.094 0.153 rg BT /F2 12 Tf 1 0 0 1 414.62 490.00 Tm (Amount Due) Tj ET
+0.61 0.61 0.61 RG 0.80 w 36.00 480.00 m 576.00 480.00 l S
+0.067 0.094 0.153 rg BT /F2 10 Tf 1 0 0 1 36.00 87.00 Tm (Example Services Inc.) Tj ET
+0.122 0.161 0.216 rg BT /F1 10 Tf 1 0 0 1 36.00 74.00 Tm (Attn: Accounts Receivable) Tj ET
+0.122 0.161 0.216 rg BT /F1 10 Tf 1 0 0 1 36.00 61.00 Tm (PO Box 1234) Tj ET
+0.122 0.161 0.216 rg BT /F1 10 Tf 1 0 0 1 36.00 48.00 Tm (Anytown, CA 90000) Tj ET
+0.42 0.447 0.502 rg BT /F3 9 Tf 1 0 0 1 360.39 48.00 Tm (*For billing questions, call your account representative) Tj ET
+endstream
+endobj
+7 0 obj
+<< /Length 3996 >>
+stream
+0.067 0.094 0.153 rg BT /F2 11 Tf 1 0 0 1 36.00 746.00 Tm (Invoice to) Tj ET
+0.122 0.161 0.216 rg BT /F1 10 Tf 1 0 0 1 36.00 729.00 Tm (Acme Corporation) Tj ET
+0.122 0.161 0.216 rg BT /F1 10 Tf 1 0 0 1 36.00 715.00 Tm (100 Main Street) Tj ET
+0.122 0.161 0.216 rg BT /F1 10 Tf 1 0 0 1 36.00 701.00 Tm (Suite 200) Tj ET
+0.122 0.161 0.216 rg BT /F1 10 Tf 1 0 0 1 36.00 687.00 Tm (Springfield IL 62701) Tj ET
+0.42 0.447 0.502 rg BT /F1 10 Tf 1 0 0 1 439.92 746.00 Tm (Invoice Number) Tj ET
+0.122 0.161 0.216 rg BT /F1 10 Tf 1 0 0 1 525.95 746.00 Tm (INV-1002) Tj ET
+0.42 0.447 0.502 rg BT /F1 10 Tf 1 0 0 1 454.37 731.00 Tm (Invoice Date) Tj ET
+0.122 0.161 0.216 rg BT /F1 10 Tf 1 0 0 1 525.95 731.00 Tm (02/01/2025) Tj ET
+0.42 0.447 0.502 rg BT /F1 10 Tf 1 0 0 1 440.47 716.00 Tm (Company Code) Tj ET
+0.122 0.161 0.216 rg BT /F1 10 Tf 1 0 0 1 525.95 716.00 Tm (ACM) Tj ET
+0.42 0.447 0.502 rg BT /F1 10 Tf 1 0 0 1 448.25 701.00 Tm (Pay End Date) Tj ET
+0.122 0.161 0.216 rg BT /F1 10 Tf 1 0 0 1 525.95 701.00 Tm (01/31/2025) Tj ET
+0.93 0.93 0.93 RG 0.70 w 517.95 757.00 m 517.95 697.00 l S
+0.61 0.61 0.61 RG 0.80 w 36.00 654.00 m 576.00 654.00 l S
+0.067 0.094 0.153 rg BT /F2 11 Tf 1 0 0 1 46.00 638.00 Tm (Description) Tj ET
+0.067 0.094 0.153 rg BT /F2 11 Tf 1 0 0 1 470.07 638.00 Tm (Net Amount \(USD\)) Tj ET
+0.61 0.61 0.61 RG 0.80 w 36.00 629.00 m 576.00 629.00 l S
+0.122 0.161 0.216 rg BT /F1 10 Tf 1 0 0 1 46.00 614.00 Tm (Service Fee) Tj ET
+0.216 0.255 0.318 rg BT /F1 10 Tf 1 0 0 1 529.85 614.00 Tm ($450.00) Tj ET
+0.82 0.82 0.82 RG 0.60 w 36.00 605.00 m 576.00 605.00 l S
+0.122 0.161 0.216 rg BT /F1 10 Tf 1 0 0 1 46.00 590.00 Tm (Retirement Credit) Tj ET
+0.216 0.255 0.318 rg BT /F1 10 Tf 1 0 0 1 523.19 590.00 Tm (\($120.00\)) Tj ET
+0.82 0.82 0.82 RG 0.60 w 36.00 581.00 m 576.00 581.00 l S
+0.122 0.161 0.216 rg BT /F1 10 Tf 1 0 0 1 46.00 566.00 Tm (Benefits Fees) Tj ET
+0.216 0.255 0.318 rg BT /F1 10 Tf 1 0 0 1 521.51 566.00 Tm ($3,100.00) Tj ET
+0.82 0.82 0.82 RG 0.60 w 36.00 557.00 m 576.00 557.00 l S
+0.122 0.161 0.216 rg BT /F1 10 Tf 1 0 0 1 46.00 542.00 Tm (Workers' Compensation) Tj ET
+0.216 0.255 0.318 rg BT /F1 10 Tf 1 0 0 1 529.85 542.00 Tm ($310.00) Tj ET
+0.82 0.82 0.82 RG 0.60 w 36.00 533.00 m 576.00 533.00 l S
+0.122 0.161 0.216 rg BT /F1 10 Tf 1 0 0 1 46.00 518.00 Tm (Earnings) Tj ET
+0.216 0.255 0.318 rg BT /F1 10 Tf 1 0 0 1 515.95 518.00 Tm ($26,208.34) Tj ET
+0.82 0.82 0.82 RG 0.60 w 36.00 509.00 m 576.00 509.00 l S
+0.122 0.161 0.216 rg BT /F1 10 Tf 1 0 0 1 46.00 494.00 Tm (Sales Tax) Tj ET
+0.216 0.255 0.318 rg BT /F1 10 Tf 1 0 0 1 535.41 494.00 Tm ($31.50) Tj ET
+0.82 0.82 0.82 RG 0.60 w 36.00 485.00 m 576.00 485.00 l S
+0.122 0.161 0.216 rg BT /F1 10 Tf 1 0 0 1 46.00 470.00 Tm (Returned Employee Deductions) Tj ET
+0.216 0.255 0.318 rg BT /F1 10 Tf 1 0 0 1 514.85 470.00 Tm (\($1,945.66\)) Tj ET
+0.82 0.82 0.82 RG 0.60 w 36.00 461.00 m 576.00 461.00 l S
+0.122 0.161 0.216 rg BT /F1 10 Tf 1 0 0 1 46.00 446.00 Tm (FUTA Debt) Tj ET
+0.216 0.255 0.318 rg BT /F1 10 Tf 1 0 0 1 535.41 446.00 Tm ($42.00) Tj ET
+0.82 0.82 0.82 RG 0.60 w 36.00 437.00 m 576.00 437.00 l S
+0.122 0.161 0.216 rg BT /F1 10 Tf 1 0 0 1 46.00 422.00 Tm (Employer Taxes/Contributions) Tj ET
+0.216 0.255 0.318 rg BT /F1 10 Tf 1 0 0 1 522.25 422.00 Tm ($2,004.11) Tj ET
+0.82 0.82 0.82 RG 0.60 w 36.00 413.00 m 576.00 413.00 l S
+0.067 0.094 0.153 rg BT /F2 12 Tf 1 0 0 1 505.94 394.00 Tm ($30,080.29) Tj ET
+0.067 0.094 0.153 rg BT /F2 12 Tf 1 0 0 1 414.62 394.00 Tm (Amount Due) Tj ET
+0.61 0.61 0.61 RG 0.80 w 36.00 384.00 m 576.00 384.00 l S
+0.067 0.094 0.153 rg BT /F2 10 Tf 1 0 0 1 36.00 87.00 Tm (Example Services Inc.) Tj ET
+0.122 0.161 0.216 rg BT /F1 10 Tf 1 0 0 1 36.00 74.00 Tm (Attn: Accounts Receivable) Tj ET
+0.122 0.161 0.216 rg BT /F1 10 Tf 1 0 0 1 36.00 61.00 Tm (PO Box 1234) Tj ET
+0.122 0.161 0.216 rg BT /F1 10 Tf 1 0 0 1 36.00 48.00 Tm (Anytown, CA 90000) Tj ET
+0.42 0.447 0.502 rg BT /F3 9 Tf 1 0 0 1 360.39 48.00 Tm (*For billing questions, call your account representative) Tj ET
+endstream
+endobj
+8 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 6 0 R >>
+endobj
+9 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 7 0 R >>
+endobj
+xref
+0 10
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000121 00000 n 
+0000000218 00000 n 
+0000000320 00000 n 
+0000000425 00000 n 
+0000003502 00000 n 
+0000007550 00000 n 
+0000007696 00000 n 
+trailer
+<< /Size 10 /Root 1 0 R >>
+startxref
+7842
+%%EOF
