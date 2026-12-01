@@ -268,6 +268,12 @@ const PDF_ACTION_ID = window.TS_PDF_ACTION_ID || 'download-invoice-pdf';
 // invoice layout (bill-to, meta table, line items, Amount Due, remit-to footer). Lives in its own
 // self-contained module, js/invoice-pdf-2.js, so it can be handed to a client as-is.
 const PDF2_ACTION_ID = window.TS_PDF2_ACTION_ID || 'download-invoice-pdf-2';
+// "Download PDF (auto)" — the ONE PDF action the app injects into the Liveboard menu. At click time it
+// reads the Liveboard TML and routes: a Muze Studio / custom-chart tile → the client-side PDF built
+// from that tile's rows (the server-rendered PDF doesn't draw custom charts); native charts only →
+// the server-side report/liveboard PDF. See handleAutoPdf(). The two ids above stay routable for
+// TS-side callback actions that already use them.
+const AUTO_PDF_ACTION_ID = window.TS_AUTO_PDF_ACTION_ID || 'download-pdf-auto';
 // Id of the app-injected "Date" PRIMARY toolbar button (host-side date filter). Gated by
 // state.dateBtn.enabled; the CustomAction dispatcher routes it to openDatePicker().
 const DATE_ACTION_ID = '__date_filter';
@@ -3715,22 +3721,15 @@ function buildEmbedCustomActions(s) {
       target: CustomActionTarget.LIVEBOARD,
     });
   }
-  // "Download invoice pdf" — injected here (not created in the TS UI) so the label and placement
-  // are controlled in-app and can't collide with ThoughtSpot's native "Download PDF". Placed in the
-  // LIVEBOARD "…" (More) menu (swap MENU→PRIMARY for a visible header button). The
-  // EmbedEvent.CustomAction dispatcher routes id PDF_ACTION_ID to handleInvoicePdf(); because a
-  // liveboard action carries no viz answer session, resolveAnswerService() mints one for the viz.
+  // "Download PDF (auto)" — one action instead of a separate item per PDF builder. Injected here (not
+  // created in the TS UI) so the label can't collide with ThoughtSpot's native "Download PDF". Placed
+  // in the LIVEBOARD "…" (More) menu. The dispatcher routes AUTO_PDF_ACTION_ID to handleAutoPdf(),
+  // which detects Muze vs native charts from the Liveboard TML and picks the matching PDF path.
   if (lbish) {
     actions.push({
-      id: PDF_ACTION_ID,
-      name: 'Download invoice pdf',
+      id: AUTO_PDF_ACTION_ID,
+      name: 'Download PDF (auto)',
       position: CustomActionsPosition.MENU,                   // liveboard "…" (More) overflow menu
-      target: CustomActionTarget.LIVEBOARD,
-    });
-    actions.push({
-      id: PDF2_ACTION_ID,
-      name: 'Download invoice pdf 2',
-      position: CustomActionsPosition.MENU,
       target: CustomActionTarget.LIVEBOARD,
     });
   }
@@ -6624,6 +6623,8 @@ window.__onCustomAction = async (payload) => {
   // is not in customActionRegistry. payload.answerService gives us the underlying rows.)
   if (id === PDF_ACTION_ID) { await handleInvoicePdf(payload); return; }
   if (id === PDF2_ACTION_ID) { await handleInvoicePdf(payload, 'invoice'); return; }
+  // "Download PDF (auto)" → detect Muze vs native charts, then route to the matching PDF builder.
+  if (id === AUTO_PDF_ACTION_ID) { await handleAutoPdf(payload); return; }
   // "Date" primary button → open the host-side chooser (Today / On a specific date).
   if (id === DATE_ACTION_ID) { openDatePicker(); return; }
   // "Display by" primary button → host-side picker that switches the table/tab/parameter.
@@ -6920,13 +6921,15 @@ function audienceCodeLines() {
 // Invoice "Download PDF" — paginate the viz behind the action, group rows into invoices, and
 // build the multi-page PDF (one invoice per page) with the verbatim builder from invoice-pdf.js.
 // variant 'invoice' = "Download invoice pdf 2" (grouped by Invoice Number, invoice layout).
-async function handleInvoicePdf(payload, variant = 'statement') {
-  const inv = variant === 'invoice';
-  const label = inv ? 'Download invoice PDF 2' : 'Download invoice PDF';
-  const file = inv ? 'invoices.pdf' : 'sales-statements.pdf';
+// variant 'auto' = "Download PDF (auto)": the layout is picked from the tile's columns (an Invoice
+// Number column → invoice layout, else the statement layout). vizId = the tile to read (optional).
+async function handleInvoicePdf(payload, variant = 'statement', vizId = '') {
+  const auto = variant === 'auto';
+  let inv = variant === 'invoice';
+  let label = auto ? 'Download PDF (auto)' : inv ? 'Download invoice PDF 2' : 'Download invoice PDF';
   const done = showBusy('Preparing PDF download…');
   try {
-    const svc = await resolveAnswerService(payload);
+    const svc = await resolveAnswerService(payload, vizId);
     if (!svc) {
       logEvent('CustomAction', `✗ ${label} — could not obtain an answer session for the viz (see console)`);
       done();
@@ -6934,6 +6937,12 @@ async function handleInvoicePdf(payload, variant = 'statement') {
       return;
     }
     const { rows, schema, truncated } = await fetchAllRows(svc);
+    if (auto) {
+      const names = schema.length ? schema.map(c => String(c.name)) : Object.keys(rows[0] || {});
+      inv = names.some(n => /\binvoice\s*(number|no\b|#)/i.test(n));
+      label = `Download PDF (auto, ${inv ? 'invoice' : 'statement'} layout)`;
+    }
+    const file = inv ? 'invoices.pdf' : 'sales-statements.pdf';
     const docs = (inv ? groupInvoices : groupStatements)(rows, schema, { truncated });
     if (!docs.length) {
       logEvent('CustomAction', `✗ ${label} — 0 rows returned from the viz`);
@@ -6967,16 +6976,63 @@ async function handleInvoicePdf(payload, variant = 'statement') {
   }
 }
 
+// Chart types routed to the client-side PDF: a Muze Studio chart renders in its own nested iframe,
+// so it gets the PDF built from the tile's rows instead. Matched on the TML's explicit chart.type
+// ONLY — `custom_chart_config` is NOT a signal: native ADVANCED_PIVOT_TABLE tiles carry it too.
+const CUSTOM_CHART_TYPES = new Set(['MUZE_STUDIO']);
+// The Liveboard TML's Muze tiles → [{ vizId, name }]. A tile toggled to table view
+// (display_mode TABLE_MODE) shows ThoughtSpot's own table, so it isn't counted.
+function customChartTiles(liveboard) {
+  return (liveboard?.visualizations || []).filter((v) => {
+    const a = v?.answer, ch = a?.chart;
+    if (!ch || a.display_mode === 'TABLE_MODE') return false;
+    return CUSTOM_CHART_TYPES.has(String(ch.type || '').toUpperCase());
+  }).map((v) => ({ vizId: String(v.viz_guid || ''), name: String(v.answer?.name || v.id || 'Untitled') }));
+}
+
+// "Download PDF (auto)" — one button, two PDF engines. Reads the Liveboard TML at click time (not the
+// cache: the board may have been edited since) and routes:
+//   • any Muze/custom-chart tile → client-side PDF from the first such tile's rows (handleInvoicePdf,
+//     layout picked from its columns). Native tiles on the same board are not in that PDF — logged.
+//   • native charts only → the server-side report/liveboard PDF with the configured export options.
+//   • TML unreadable (no export right / CORS) → the server PDF, with the reason logged.
+async function handleAutoPdf(payload) {
+  const s = getState();
+  const label = 'Download PDF (auto)';
+  if (!s.host || !s.liveboardId) { toast('Connect and pick a liveboard first.'); return; }
+  const serverPdf = () => performReportExport({ ...(s.exportOpts || {}), format: 'PDF' });
+  const r = await Discovery.exportLiveboardTml(s.host, s.liveboardId);
+  if (!r.ok) {
+    logEvent('CustomAction', `⚠ ${label} — couldn't read the Liveboard TML (${r.error}); can't tell Muze from native charts, using the server PDF`);
+    await serverPdf();
+    return;
+  }
+  const custom = customChartTiles(r.liveboard);
+  const total = (r.liveboard.visualizations || []).length;
+  if (!custom.length) {
+    logEvent('CustomAction', `${label} — ${total} tile(s), all native charts → server PDF (report/liveboard)`);
+    await serverPdf();
+    return;
+  }
+  const pick = custom[0];
+  const others = total - custom.length;
+  logEvent('CustomAction', `${label} — Muze/custom chart “${pick.name}” detected → client-side PDF from its rows`
+    + (custom.length > 1 ? ` (${custom.length - 1} more custom tile(s) not included)` : '')
+    + (others ? ` (${others} native tile(s) not included — use the native Download for those)` : ''));
+  await handleInvoicePdf(payload, 'auto', pick.vizId);
+}
+
 // Get an AnswerService with a real answer SESSION for the invoice viz.
 // A liveboard-level CustomAction (like ours) arrives WITHOUT a session, so payload.answerService
 // is inert (fetchData throws on the empty session). The SDK's documented fix for liveboards is
 // embed.getAnswerService(vizId), which round-trips HostEvent.GetAnswerSession to mint a session
 // for a specific viz. We pull candidate viz ids from the payload's liveboard metadata and use the
 // first one whose session can actually fetch data.
-async function resolveAnswerService(payload) {
-  // 1) If the event already carries a usable session, use it as-is (viz-context invocation).
+async function resolveAnswerService(payload, preferVizId = '') {
+  // 1) If the event already carries a usable session, use it as-is (viz-context invocation) —
+  // unless the caller named a specific tile (the auto PDF action knows which tile is the Muze one).
   const fromEvent = payload?.answerService || payload?.data?.answerService;
-  if (fromEvent && fromEvent.getSession?.()?.sessionId) return fromEvent;
+  if (!preferVizId && fromEvent && fromEvent.getSession?.()?.sessionId) return fromEvent;
 
   if (!currentEmbed?.getAnswerService) {
     console.warn('[invoice-pdf] no embed.getAnswerService available');
@@ -6986,7 +7042,7 @@ async function resolveAnswerService(payload) {
   // 2) Otherwise mint a session for the invoice viz. Collect candidate ids from the payload.
   const d = payload?.data ?? payload ?? {};
   const containers = d.pinboardDetails?.containers || [];
-  const ids = [];
+  const ids = preferVizId ? [preferVizId] : [];
   containers.forEach((c) => { [c.id, c.refVizId, c.answerId].forEach((x) => { if (x && !ids.includes(x)) ids.push(x); }); });
   ids.push(undefined); // last resort: let the host pick (works when the board has one viz)
 
