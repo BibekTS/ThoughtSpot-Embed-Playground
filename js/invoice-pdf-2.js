@@ -9,7 +9,8 @@
  *   - Description | Net Amount (USD) line items, then an "Amount Due" total
  *   - Remit-to address (left) and a billing note (right) in the footer
  *   - Long invoices continue onto extra pages; negatives print as ($1,234.56)
- *   - Invoices are sorted by Invoice Date (see SORT_BY_DATE)
+ *   - Invoices are sorted by Invoice Date (see SORT_BY_DATE); line items follow
+ *     DESCRIPTION_ORDER, then the viz's row order
  *
  * Expected viz columns (matched loosely; any may be absent):
  *   Invoice Number, Day(Invoice Date) | Invoice Order Date, Day(Pay End Date), Company Code,
@@ -51,6 +52,20 @@ const BILLING_NOTE = '*For billing questions, call your account representative';
 // Invoices print in Invoice Date order: 'asc' = oldest first, 'desc' = newest first. Same-date
 // invoices fall back to Invoice Number order; invoices with no date print last.
 const SORT_BY_DATE = 'asc';
+// Line items print in THIS order within each invoice (matched ignoring case, spaces and
+// punctuation). Descriptions not listed follow, in the order the viz returns them.
+// Leave the list empty to keep the viz's own row order for every line.
+const DESCRIPTION_ORDER = [
+  'Service Fee',
+  'Retirement Credit',
+  'Benefits Fees',
+  "Workers' Compensation",
+  'Earnings',
+  'Sales Tax',
+  'Returned Employee Deductions',
+  'FUTA Debt',
+  'Employer Taxes/Contributions',
+];
 
 /* ------------------------------------------------------------
    DATA: paginate answerService, normalize to row objects, and
@@ -296,8 +311,15 @@ export function groupInvoices(rows, schema = [], { truncated = false } = {}) {
     return a.invoiceNumber.localeCompare(b.invoiceNumber, undefined, { numeric: true });
   };
 
+  // Line items: DESCRIPTION_ORDER first, unlisted after. Array sort is stable, so equal ranks keep
+  // the viz's row order.
+  const normDesc = (d) => String(d).toLowerCase().replace(/[^a-z0-9]/g, '');
+  const rankOf = new Map(DESCRIPTION_ORDER.map((d, i) => [normDesc(d), i]));
+  const rank = (it) => rankOf.get(normDesc(it.descr)) ?? DESCRIPTION_ORDER.length;
+
   return [...invoices.values()].sort(byDate).map(({ sortTime, ...inv }) => ({
     ...inv,
+    items: inv.items.slice().sort((a, b) => rank(a) - rank(b)),
     amountLabel: C.amt || 'Net Amount (USD)',
     totalLabel: truncated ? 'Amount Due (partial)' : 'Amount Due',
     note: truncated
