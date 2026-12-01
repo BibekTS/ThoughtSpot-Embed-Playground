@@ -9,9 +9,10 @@
  *   - Description | Net Amount (USD) line items, then an "Amount Due" total
  *   - Remit-to address (left) and a billing note (right) in the footer
  *   - Long invoices continue onto extra pages; negatives print as ($1,234.56)
+ *   - Invoices are sorted by Invoice Date (see SORT_BY_DATE)
  *
  * Expected viz columns (matched loosely; any may be absent):
- *   Invoice Number, Day(Invoice Date), Day(Pay End Date), Company Code,
+ *   Invoice Number, Day(Invoice Date) | Invoice Order Date, Day(Pay End Date), Company Code,
  *   Company Legal Name | Company Name, Company Address 1, Company Address 234,
  *   Company City, Company State, Company Postal, Remit To Address 1..4,
  *   Pay Invoice Line Descr, Net Amount (USD)
@@ -47,6 +48,9 @@ const PAGE_ORIENTATION = 'portrait'; // 'portrait' | 'landscape'
 const PAGE_MARGIN_IN = 0.5; // printable margin, in inches
 const FILE_NAME = 'invoices.pdf';
 const BILLING_NOTE = '*For billing questions, call your account representative';
+// Invoices print in Invoice Date order: 'asc' = oldest first, 'desc' = newest first. Same-date
+// invoices fall back to Invoice Number order; invoices with no date print last.
+const SORT_BY_DATE = 'asc';
 
 /* ------------------------------------------------------------
    DATA: paginate answerService, normalize to row objects, and
@@ -215,6 +219,14 @@ function epochToDateString(v) {
     .toLocaleDateString('en-US', { timeZone: 'UTC', month: '2-digit', day: '2-digit', year: 'numeric' });
 }
 
+// Sortable time (ms) for a date cell: epoch seconds/ms or a parseable date string; NaN if absent.
+function dateSortKey(v) {
+  if (v === '' || v == null) return NaN;
+  const n = Number(v);
+  if (isFinite(n) && n !== 0) return Math.abs(n) < 1e11 ? n * 1000 : n;
+  return Date.parse(String(v));
+}
+
 // Group normalized rows into invoice docs (one per Invoice Number). `truncated` has the same
 // contract as fetchAllRows: a capped row set makes every Amount Due partial — say so on the page.
 export function groupInvoices(rows, schema = [], { truncated = false } = {}) {
@@ -223,7 +235,7 @@ export function groupInvoices(rows, schema = [], { truncated = false } = {}) {
 
   const C = {
     invNo: col('Invoice Number', 'Invoice No', 'Invoice #'),
-    invDate: col('Day(Invoice Date)', 'Invoice Date'),
+    invDate: col('Day(Invoice Date)', 'Invoice Date', 'Day(Invoice Order Date)', 'Invoice Order Date'),
     payEnd: col('Day(Pay End Date)', 'Pay End Date'),
     code: col('Company Code'),
     legal: col('Company Legal Name'),
@@ -257,6 +269,7 @@ export function groupInvoices(rows, schema = [], { truncated = false } = {}) {
       const cityLine = [get(r, C.city), get(r, C.state), get(r, C.postal)].filter(Boolean).join(' ');
       invoices.set(key, {
         invoiceNumber: key,
+        sortTime: C.invDate ? dateSortKey(r[C.invDate]) : NaN,
         meta: [
           ['Invoice Number', key],
           ...(C.invDate ? [['Invoice Date', epochToDateString(r[C.invDate])]] : []),
@@ -272,7 +285,18 @@ export function groupInvoices(rows, schema = [], { truncated = false } = {}) {
     invoices.get(key).items.push({ descr, amt: r[AMOUNT] });
   });
 
-  return [...invoices.values()].map((inv) => ({
+  // Sort by Invoice Date (SORT_BY_DATE), then Invoice Number (natural: INV-2 before INV-10).
+  // Undated invoices go last in either direction.
+  const dir = SORT_BY_DATE === 'desc' ? -1 : 1;
+  const byDate = (a, b) => {
+    const ta = a.sortTime, tb = b.sortTime;
+    const na = Number.isNaN(ta), nb = Number.isNaN(tb);
+    if (na !== nb) return na ? 1 : -1;
+    if (!na && ta !== tb) return (ta - tb) * dir;
+    return a.invoiceNumber.localeCompare(b.invoiceNumber, undefined, { numeric: true });
+  };
+
+  return [...invoices.values()].sort(byDate).map(({ sortTime, ...inv }) => ({
     ...inv,
     amountLabel: C.amt || 'Net Amount (USD)',
     totalLabel: truncated ? 'Amount Due (partial)' : 'Amount Due',
