@@ -31,7 +31,7 @@
  * on each; it never assembles an HTML string. Never innerHTML.
  */
 
-import { startAutoMCPFrameRenderer, getInitConfig } from './embed.js';
+import { startAutoMCPFrameRenderer, getInitConfig, Action } from './embed.js';
 
 const el = (tag, cls, text) => {
   const n = document.createElement(tag);
@@ -285,6 +285,11 @@ export function renderSpotterMcpChat(container, opts = {}) {
     const initCSS = getInitConfig()?.customizations?.style?.customCSS || {};
     frameObserver = startAutoMCPFrameRenderer({
       frameParams: { width: '100%', height: `${baseHeight}px` },
+      // The answer's "⋯" menu (Save / Download / Pin) is ThoughtSpot's default. Hide Save and grey
+      // out Download; Pin stays. Same hiddenActions/disabledActions the other embeds take.
+      hiddenActions: [Action.Save],
+      disabledActions: [Action.Download],
+      disabledActionReason: 'Download is disabled in this chat',
       ...(hideTokens && { customizations: { style: { customCSS: { ...initCSS, rules_UNSTABLE: {
         ...initCSS.rules_UNSTABLE,
         '[data-testid="answer-sage-tokens"]': { display: 'none !important' },
