@@ -15,7 +15,7 @@
  * Expected viz columns (matched loosely; any may be absent):
  *   Invoice Number, Day(Invoice Date) | Invoice Order Date, Day(Pay End Date), Company Code,
  *   Company Legal Name | Company Name, Company Address 1, Company Address 234,
- *   Company City, Company State, Company Postal, Remit To Address 1..4,
+ *   Company City, Company State, Company Postal, <Remitter> Address 1..4 (see REMIT_COLUMNS),
  *   Pay Invoice Line Descr, Net Amount (USD)
  *
  * USAGE (Visual Embed SDK):
@@ -52,6 +52,10 @@ const BILLING_NOTE = '*For billing questions, call your account representative';
 // Invoices print in Invoice Date order: 'asc' = oldest first, 'desc' = newest first. Same-date
 // invoices fall back to Invoice Number order; invoices with no date print last.
 const SORT_BY_DATE = 'asc';
+// Footer remit-to address (bottom left), lines 1-4. Put your exact column names here, e.g.
+// ['Acme Address 1', 'Acme Address 2', 'Acme Address 3', 'Acme Address 4']. Left empty, the
+// module looks for "Remit To Address 1..4", then any non-Company column ending "Address 1..4".
+const REMIT_COLUMNS = [];
 // Line items print in THIS order within each invoice (matched ignoring case, spaces and
 // punctuation). Descriptions not listed follow, in the order the viz returns them.
 // Leave the list empty to keep the viz's own row order for every line.
@@ -242,6 +246,17 @@ function dateSortKey(v) {
   return Date.parse(String(v));
 }
 
+// Column for remit-to address line i (1-4): REMIT_COLUMNS[i-1] if configured, else
+// "Remit To Address i", else any column named "<something> Address i" that is not a Company
+// address (so "Company Address 1" / "Company Address 234" never land in the footer).
+function remitCol(names, i) {
+  if (REMIT_COLUMNS[i - 1]) return pickCol(names, [REMIT_COLUMNS[i - 1]]);
+  const named = pickCol(names, [`Remit To Address ${i}`, `Remit Address ${i}`]);
+  if (named) return named;
+  const re = new RegExp(`\\baddress\\s*0?${i}$`, 'i');
+  return names.find((n) => re.test(String(n).trim()) && !/^company\b/i.test(String(n).trim())) || null;
+}
+
 // Group normalized rows into invoice docs (one per Invoice Number). `truncated` has the same
 // contract as fetchAllRows: a capped row set makes every Amount Due partial — say so on the page.
 export function groupInvoices(rows, schema = [], { truncated = false } = {}) {
@@ -260,7 +275,7 @@ export function groupInvoices(rows, schema = [], { truncated = false } = {}) {
     city: col('Company City'),
     state: col('Company State'),
     postal: col('Company Postal', 'Company Zip'),
-    remit: [1, 2, 3, 4].map((i) => col(`Remit To Address ${i}`, `Remit Address ${i}`)),
+    remit: [1, 2, 3, 4].map((i) => remitCol(names, i)),
     descr: col('Pay Invoice Line Descr', 'Invoice Line Description', 'Line Description', 'Description'),
     amt: col('Net Amount (USD)', 'Net Amount', 'Amount'),
   };
