@@ -13,6 +13,7 @@ import { getState, setState, subscribe, loadState, resetState, getHostSource, ho
 import * as Discovery from './discovery.js';
 import { openAuthModal, buildTrustedAuthConfig, seedAuthHooks } from './auth.js';
 import { fetchAllRows, groupStatements, downloadStatementsPdf } from './invoice-pdf.js';
+import { groupInvoices, downloadInvoicesPdf } from './invoice-pdf-2.js';
 import { renderSpotterMcpChat } from './spotter-mcp.js';
 import { splitTileQuery, orderColumns, tileTokenString, tileFromTml, findTileViz, tableVizsFromTml, readColPrefs, writeColPrefs, hasColPrefs, listColPrefs, openColumnsDialog, CC_TITLE_RULES, GUID_RE, userGuidFromPayload } from './custom-columns.js';
 import { pcCacheKey, findOrCreateCopy, deleteCopy as deleteUserCopy } from './personal-copy.js';
@@ -263,6 +264,10 @@ function safeNavUrl(url) {
 // Id of the app-injected "Download invoice pdf" viz-menu action (see buildEmbedCustomActions +
 // handleInvoicePdf). Override with window.TS_PDF_ACTION_ID to match a TS-side action id instead.
 const PDF_ACTION_ID = window.TS_PDF_ACTION_ID || 'download-invoice-pdf';
+// "Download invoice pdf 2" — same flow, but rows are grouped by Invoice Number and drawn in the
+// invoice layout (bill-to, meta table, line items, Amount Due, remit-to footer). Lives in its own
+// self-contained module, js/invoice-pdf-2.js, so it can be handed to a client as-is.
+const PDF2_ACTION_ID = window.TS_PDF2_ACTION_ID || 'download-invoice-pdf-2';
 // Id of the app-injected "Date" PRIMARY toolbar button (host-side date filter). Gated by
 // state.dateBtn.enabled; the CustomAction dispatcher routes it to openDatePicker().
 const DATE_ACTION_ID = '__date_filter';
@@ -3722,6 +3727,12 @@ function buildEmbedCustomActions(s) {
       position: CustomActionsPosition.MENU,                   // liveboard "…" (More) overflow menu
       target: CustomActionTarget.LIVEBOARD,
     });
+    actions.push({
+      id: PDF2_ACTION_ID,
+      name: 'Download invoice pdf 2',
+      position: CustomActionsPosition.MENU,
+      target: CustomActionTarget.LIVEBOARD,
+    });
   }
   // "Date" — a PRIMARY toolbar button (host-side date filter). Only injected when enabled in Display
   // options. The CustomAction dispatcher routes DATE_ACTION_ID → openDatePicker(), which applies
@@ -6612,6 +6623,7 @@ window.__onCustomAction = async (payload) => {
   // (Created in the TS UI and scoped to the invoice viz — not injected by the SDK, so it
   // is not in customActionRegistry. payload.answerService gives us the underlying rows.)
   if (id === PDF_ACTION_ID) { await handleInvoicePdf(payload); return; }
+  if (id === PDF2_ACTION_ID) { await handleInvoicePdf(payload, 'invoice'); return; }
   // "Date" primary button → open the host-side chooser (Today / On a specific date).
   if (id === DATE_ACTION_ID) { openDatePicker(); return; }
   // "Display by" primary button → host-side picker that switches the table/tab/parameter.
@@ -6907,40 +6919,44 @@ function audienceCodeLines() {
 
 // Invoice "Download PDF" — paginate the viz behind the action, group rows into invoices, and
 // build the multi-page PDF (one invoice per page) with the verbatim builder from invoice-pdf.js.
-async function handleInvoicePdf(payload) {
+// variant 'invoice' = "Download invoice pdf 2" (grouped by Invoice Number, invoice layout).
+async function handleInvoicePdf(payload, variant = 'statement') {
+  const inv = variant === 'invoice';
+  const label = inv ? 'Download invoice PDF 2' : 'Download invoice PDF';
+  const file = inv ? 'invoices.pdf' : 'sales-statements.pdf';
   const done = showBusy('Preparing PDF download…');
   try {
     const svc = await resolveAnswerService(payload);
     if (!svc) {
-      logEvent('CustomAction', '✗ Download invoice PDF — could not obtain an answer session for the viz (see console)');
+      logEvent('CustomAction', `✗ ${label} — could not obtain an answer session for the viz (see console)`);
       done();
-      toast('Download invoice PDF: no data session available — see console.');
+      toast(`${label}: no data session available — see console.`);
       return;
     }
     const { rows, schema, truncated } = await fetchAllRows(svc);
-    const docs = groupStatements(rows, schema, { truncated });
+    const docs = (inv ? groupInvoices : groupStatements)(rows, schema, { truncated });
     if (!docs.length) {
-      logEvent('CustomAction', '✗ Download invoice PDF — 0 rows returned from the viz');
+      logEvent('CustomAction', `✗ ${label} — 0 rows returned from the viz`);
       done();
-      toast('Download invoice PDF: no rows to export.');
+      toast(`${label}: no rows to export.`);
       return;
     }
-    downloadStatementsPdf(docs);
+    (inv ? downloadInvoicesPdf : downloadStatementsPdf)(docs);
     // A capped row set means every printed Total understates the real one — say so in the log AND to
     // the user's face. A green "PDF downloaded" over a partial financial document is the failure mode.
     const rowNote = `${rows.length} row(s)${truncated ? ' (TRUNCATED at the export ceiling — totals are partial)' : ''}`;
-    logEvent('CustomAction', `${truncated ? '⚠' : '✓'} Download invoice PDF — ${docs.length} statement(s) from ${rowNote} → sales-statements.pdf`);
+    logEvent('CustomAction', `${truncated ? '⚠' : '✓'} ${label} — ${docs.length} ${inv ? 'invoice' : 'statement'}(s) from ${rowNote} → ${file}`);
     if (truncated) {
       done('⚠ PDF downloaded — partial', 'warn');
-      toast(`Download invoice PDF: the viz has more rows than the export ceiling. The PDF covers the first ${rows.length.toLocaleString()} rows only, so its totals are PARTIAL — filter the viz down for a complete statement.`, 'error');
+      toast(`${label}: the viz has more rows than the export ceiling. The PDF covers the first ${rows.length.toLocaleString()} rows only, so its totals are PARTIAL — filter the viz down for a complete ${inv ? 'invoice' : 'statement'}.`, 'error');
     } else {
       done('✓ PDF downloaded', 'success');
     }
   } catch (e) {
     console.error('Invoice PDF export failed', e);
-    logEvent('CustomAction', `✗ Download invoice PDF failed — ${e.message}`);
+    logEvent('CustomAction', `✗ ${label} failed — ${e.message}`);
     done();
-    toast('Download invoice PDF failed — see console.');
+    toast(`${label} failed — see console.`);
   }
 }
 
