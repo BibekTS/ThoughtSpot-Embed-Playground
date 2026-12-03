@@ -25,6 +25,7 @@
 
 import { spawn } from 'node:child_process';
 import http from 'node:http';
+import os from 'node:os';
 import net from 'node:net';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -86,20 +87,25 @@ const portBusyMsg = (port) => `port ${port} is already in use — a stale server
 const spawned = [];
 // Reap every child on ANY exit path — process.exit() skips the `finally` blocks below.
 process.on('exit', () => spawned.forEach(p => { try { p.kill('SIGTERM'); } catch { /* already gone */ } }));
+// A signal (Bash/`timeout` kill, CI cancel, Ctrl-C) skips 'exit' unless we exit ourselves.
+for (const s of ['SIGTERM', 'SIGHUP', 'SIGINT']) process.once(s, () => process.exit(128 + os.constants.signals[s]));
 
 function spawnServer(port, childEnv) {
   const proc = spawn('node', ['server.js'], { cwd: ROOT, env: childEnv, stdio: ['ignore', 'pipe', 'pipe'] });
   const s = { proc, port, out: '', err: '', exited: null };
   proc.stdout.on('data', d => { s.out += d.toString(); });
   proc.stderr.on('data', d => { s.err += d.toString(); });
-  proc.once('exit', (code, signal) => { s.exited = signal || `code ${code}`; });
+  // 'close' (not 'exit') fires after stdout/stderr are drained, so the early-exit message is complete.
+  proc.once('close', (code, signal) => { s.exited = signal || `code ${code}`; });
   spawned.push(proc);
   return s;
 }
 
+const stdoutTail = (s) => `\n--- server stdout (tail) ---\n${s.out.slice(-500)}`;
+
 // Returns null when ready, else a reason. A child that dies early fails at once, not after the timeout.
 async function waitForReady(s, timeoutMs = 8000) {
-  const readyLine = `Embed Playground ready:  http://localhost:${s.port}`;
+  const readyLine = `Embed Playground ready:  http://localhost:${s.port}`; // printed by server.js:813 (app.listen callback)
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (s.exited) return `server exited early (${s.exited}).`;
@@ -144,7 +150,7 @@ async function bootServer(port, overrides = {}) {
   const reason = await waitForReady(child);
   return {
     base, ready: !reason,
-    err: () => (reason ? `${reason}\n` : '') + child.err,
+    err: () => (reason ? `${reason}\n` : '') + child.err + (reason ? stdoutTail(child) : ''),
     kill: () => { try { child.proc.kill('SIGTERM'); } catch { /* gone */ } },
   };
 }
@@ -159,7 +165,7 @@ const server = main.proc;
 try {
   const notReady = await waitForReady(main);
   if (notReady) {
-    console.error(`Server did not become ready: ${notReady}\n` + main.err);
+    console.error(`Server did not become ready: ${notReady}\n` + main.err + stdoutTail(main));
     process.exit(1);
   }
 
