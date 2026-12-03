@@ -25,6 +25,7 @@
 
 import { spawn } from 'node:child_process';
 import http from 'node:http';
+import net from 'node:net';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -67,16 +68,50 @@ const check = (name, pass, detail = '') => { results.push({ name, pass, detail }
   }
 }
 
-async function waitForReady(base, timeoutMs = 8000) {
+// M39: readiness must be proven against OUR spawned child, not "anything answering the port" —
+// an orphaned server on the port made our child die with EADDRINUSE while the checks silently
+// ran against the stale server's code. So: refuse an occupied port before spawning, and treat a
+// server as ready only once our child printed server.js's listen-callback line, is still alive,
+// and answers /api/auth/config.
+const portInUse = (port) => new Promise((resolve) => {
+  const sock = net.connect({ host: '127.0.0.1', port });
+  const done = (busy) => { sock.destroy(); resolve(busy); };
+  sock.setTimeout(1000, () => done(false));
+  sock.once('connect', () => done(true));
+  sock.once('error', () => done(false));
+});
+const portBusyMsg = (port) => `port ${port} is already in use — a stale server would be tested instead of this tree. `
+  + `Find it with: lsof -nP -iTCP:${port} -sTCP:LISTEN`;
+
+const spawned = [];
+// Reap every child on ANY exit path — process.exit() skips the `finally` blocks below.
+process.on('exit', () => spawned.forEach(p => { try { p.kill('SIGTERM'); } catch { /* already gone */ } }));
+
+function spawnServer(port, childEnv) {
+  const proc = spawn('node', ['server.js'], { cwd: ROOT, env: childEnv, stdio: ['ignore', 'pipe', 'pipe'] });
+  const s = { proc, port, out: '', err: '', exited: null };
+  proc.stdout.on('data', d => { s.out += d.toString(); });
+  proc.stderr.on('data', d => { s.err += d.toString(); });
+  proc.once('exit', (code, signal) => { s.exited = signal || `code ${code}`; });
+  spawned.push(proc);
+  return s;
+}
+
+// Returns null when ready, else a reason. A child that dies early fails at once, not after the timeout.
+async function waitForReady(s, timeoutMs = 8000) {
+  const readyLine = `Embed Playground ready:  http://localhost:${s.port}`;
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    try {
-      const r = await fetch(`${base}/api/auth/config`);
-      if (r.ok) return true;
-    } catch { /* not up yet */ }
+    if (s.exited) return `server exited early (${s.exited}).`;
+    if (s.out.includes(readyLine)) {
+      try {
+        const r = await fetch(`http://127.0.0.1:${s.port}/api/auth/config`);
+        if (r.ok && !s.exited) return null;
+      } catch { /* not up yet */ }
+    }
     await new Promise(r => setTimeout(r, 150));
   }
-  return false;
+  return s.exited ? `server exited early (${s.exited}).` : `server did not become ready in ${timeoutMs / 1000}s.`;
 }
 
 /**
@@ -102,28 +137,29 @@ function rawRequest({ port, method = 'GET', path: p = '/', headers = {}, body })
 
 // Some guards are decided at BOOT from the environment (an empty allowlist, the webhook sink, the
 // attachment byte budget), so they need their own server instance with its own env + port.
-const spawned = [];
 async function bootServer(port, overrides = {}) {
   const base = `http://127.0.0.1:${port}`;
-  const proc = spawn('node', ['server.js'], {
-    cwd: ROOT, env: { ...env, PORT: String(port), ...overrides }, stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  let err = '';
-  proc.stderr.on('data', d => { err += d.toString(); });
-  spawned.push(proc);
-  const ready = await waitForReady(base);
-  return { base, ready, err: () => err, kill: () => { try { proc.kill('SIGTERM'); } catch { /* gone */ } } };
+  if (await portInUse(port)) return { base, ready: false, err: () => portBusyMsg(port), kill: () => {} };
+  const child = spawnServer(port, { ...env, PORT: String(port), ...overrides });
+  const reason = await waitForReady(child);
+  return {
+    base, ready: !reason,
+    err: () => (reason ? `${reason}\n` : '') + child.err,
+    kill: () => { try { child.proc.kill('SIGTERM'); } catch { /* gone */ } },
+  };
 }
 
-const server = spawn('node', ['server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
-let serverErr = '';
-server.stderr.on('data', d => { serverErr += d.toString(); });
-spawned.push(server);
+if (await portInUse(PORT)) {
+  console.error(`smoke-test: ${portBusyMsg(PORT)}`);
+  process.exit(1);
+}
+const main = spawnServer(PORT, env);
+const server = main.proc;
 
 try {
-  const ready = await waitForReady(BASE);
-  if (!ready) {
-    console.error('Server did not become ready.\n' + serverErr);
+  const notReady = await waitForReady(main);
+  if (notReady) {
+    console.error(`Server did not become ready: ${notReady}\n` + main.err);
     process.exit(1);
   }
 
