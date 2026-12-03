@@ -161,6 +161,7 @@ function bindAuthStatus(authEE) {
  * @param {{
  *   onDone:  () => void,
  *   onError: (msg: string) => void,
+ *   onSoftError?: (msg: string) => void,  // an Error after load that leaves the embed usable (toast, not overlay)
  *   onEvent: (type: string, data: any) => void,
  * }} callbacks
  * @param {{
@@ -179,6 +180,11 @@ function _authFailureType(e) {
   if (d && typeof d === 'object') return d.type || d.failureType || d.reason || '';
   return '';
 }
+
+// How long after EmbedEvent.Load an Error still counts as a render failure (data/answer loading).
+const LOAD_SETTLE_MS = 8000;
+// Errors that mean the object itself can't be shown: these replace the embed even after load.
+const OBJECT_ERROR_RE = /WORKSHEET_ID_NOT_FOUND|LIVEBOARD_ID_MISSING|INIT_ERROR|switch org|does not have access|not authorized|insufficient privileges|invalid data source|not found/i;
 
 /** Extract a concise, readable message from a ThoughtSpot SDK EmbedEvent.Error payload. */
 function _extractErrorMessage(e) {
@@ -219,24 +225,32 @@ function _extractErrorMessage(e) {
 
 /**
  * New Spotter experience (SDK 1.53+, cluster 26.11+). The Display options store the experience as the
- * enum KEY ('SPOTTER_2026_11') and "Open Spotter panel on load" as a top-level boolean; the SDK wants
- * the enum VALUE and the boolean nested in spotterChatConfig. An unknown key is dropped (own keys only,
+ * enum KEY ('SPOTTER_2026_11') and "Open Spotter panel on load" / "Show starter prompts" as top-level booleans;
+ * the SDK wants the enum VALUE and the booleans nested in spotterChatConfig. An unknown key is dropped (own keys only,
  * so a shared link's 'constructor' can't resolve to Object) — the SDK would silently fall back anyway.
  */
 function mapSpotterFlags(flags) {
-  if (!('spotterExperienceVersion' in flags) && !('openSpotterOnLiveboardByDefault' in flags)) return flags;
-  const { spotterExperienceVersion: ver, openSpotterOnLiveboardByDefault: open, ...rest } = flags;
+  if (!('spotterExperienceVersion' in flags) && !('openSpotterOnLiveboardByDefault' in flags) && !('enableStarterPrompts' in flags)) return flags;
+  const { spotterExperienceVersion: ver, openSpotterOnLiveboardByDefault: open, enableStarterPrompts: starter, ...rest } = flags;
   const known = typeof ver === 'string' && Object.prototype.hasOwnProperty.call(SpotterExperienceVersion, ver);
+  const chat = {
+    ...(typeof open === 'boolean' && { openSpotterOnLiveboardByDefault: open }),
+    ...(typeof starter === 'boolean' && { enableStarterPrompts: starter }),
+  };
   return {
     ...rest,
     ...(known && { spotterExperienceVersion: SpotterExperienceVersion[ver] }),
-    ...(typeof open === 'boolean' && { spotterChatConfig: { openSpotterOnLiveboardByDefault: open } }),
+    ...(Object.keys(chat).length && { spotterChatConfig: chat }),
   };
 }
 
 export function doRender(section, config, callbacks, options = {}) {
-  const { onDone, onError, onEvent } = callbacks;
-  const { hiddenActions = [], disabledActions = [], disabledActionReason = '', customActions = [], runtimeParameters = [], flags: flagsIn = {}, spotterQuery } = options;
+  const { onDone, onError, onEvent, onSoftError } = callbacks;
+  // Set a few seconds after EmbedEvent.Load. From then on an Error is almost always from something the
+  // user did inside the embed (a menu item, a dialog's API call), not a failed render, so it must not
+  // replace a working embed with "Could not render". Object-level errors stay fatal (OBJECT_ERROR_RE).
+  let settledAt = 0;
+  const { hiddenActions = [], disabledActions = [], disabledActionReason = '', customActions = [], runtimeParameters = [], flags: flagsIn = {}, spotterQuery, starterQuestions = [] } = options;
   // exposeTranslationIDs is a per-embed ViewConfig flag (LiveboardViewConfig/SearchBarViewConfig, SDK 1.37.0+),
   // NOT a customizations.content key — putting it in init() is silently ignored. Merge it into the flags
   // that every embed constructor spreads, so it applies across all embed types.
@@ -246,6 +260,16 @@ export function doRender(section, config, callbacks, options = {}) {
     ...(config._exposeTranslationIDs ? { ...flagsIn, exposeTranslationIDs: true } : flagsIn),
     ...(disabledActionReason ? { disabledActionReason } : {}),
   });
+  // Custom sample questions in ThoughtSpot's own starter-prompt pills (SDK 1.53+ / 26.10+): they replace
+  // the backend-generated "Search" pill questions (TS shows the first 4). Implies enableStarterPrompts —
+  // an unset starterPrompts.enable leaves the surface off. Only drawn by the Spotter 3 / new-experience UI.
+  if ((section === 'spotter' || section === 'spotter-audience') && starterQuestions.length) {
+    flags.spotterChatConfig = {
+      ...(flags.spotterChatConfig || {}),
+      enableStarterPrompts: true,
+      starterPrompts: { enable: true, quick: { questions: starterQuestions.slice(0, 4).map(prompt => ({ prompt })) } },
+    };
+  }
   // Drop any parameter rows with an empty name — a blank entry causes ThoughtSpot's
   // Pinboard__setMultipleParameterOverride to return "Invalid ContextRequest".
   const validParams = runtimeParameters.filter(p => p.name && String(p.name).trim() !== '');
@@ -404,6 +428,7 @@ export function doRender(section, config, callbacks, options = {}) {
     })
     .on(EmbedEvent.Load, () => {
       onDone();
+      if (!settledAt) settledAt = Date.now() + LOAD_SETTLE_MS;
       onEvent('Load', 'Embed loaded successfully');
       // Bridge from AI Insights: once Spotter loads, run the natural-language question.
       // We send the NL query (not the resolved search tokens, which aren't a valid
@@ -460,6 +485,12 @@ export function doRender(section, config, callbacks, options = {}) {
       // not a render failure. Treating it as fatal replaced the whole board with "Could not render".
       if (/VIZ_ACTION_FILTER_VALIDATION/.test(`${msg} ${JSON.stringify(e ?? {})}`)) {
         onEvent('CustomAction', `ℹ scoped action not offered on this viz — ${msg}`);
+        return;
+      }
+      const raw = `${msg} ${JSON.stringify(e ?? {})}`;
+      if (settledAt && Date.now() >= settledAt && onSoftError && !OBJECT_ERROR_RE.test(raw)) {
+        onEvent('Error', `⚠ ${msg} (after load: the embed stays up)`);
+        onSoftError(msg);
         return;
       }
       onError(msg);

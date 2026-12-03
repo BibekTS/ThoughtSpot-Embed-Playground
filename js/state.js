@@ -47,7 +47,7 @@ const LIVEBOARD_FLAG_KEYS = [
 const FLAG_KEYS = {
   search: new Set(['collapseDataSources', 'hideDataSources', 'enableSearchAssist',
     'focusSearchBarOnRender', 'hideResults', 'forceTable']),
-  spotter: new Set(['disableSourceSelection', 'hideSourceSelection', 'hideSampleQuestions',
+  spotter: new Set(['disableSourceSelection', 'hideSourceSelection', 'hideSampleQuestions', 'enableStarterPrompts',
     'updatedSpotterChatPrompt', 'enablePastConversationsSidebar', 'enableStopAnswerGenerationEmbed',
     'showSpotterLimitations', 'spotterExperienceVersion']),
   liveboard: new Set(LIVEBOARD_FLAG_KEYS),
@@ -170,6 +170,11 @@ export function defaultState() {
     // S74: SDK error-message controls. suppressErrorAlerts / loginFailedMessage are init() options;
     // showAlerts is per-embed ViewConfig (only sent when false). Kept apart from `styles`.
     errorOpts: { suppressErrorAlerts: false, showAlerts: true, loginFailedMessage: '' },
+    // Sample questions for Spotter AI (SpotterEmbed) and Spotter Chat (MCP). source 'auto' = ThoughtSpot's
+    // suggestions for the model (REST /ai/relevant-questions/); 'custom' = items. cards = host-drawn question
+    // cards over the Spotter AI landing; pills = custom items replace the questions in ThoughtSpot's own
+    // starter-prompt pills (spotterChatConfig.starterPrompts). title = the cards' greeting line.
+    sampleQs: { source: 'auto', items: [], cards: false, pills: false, title: '' },
     // trusted-auth claims (NON-secret) — the token-claims playground
     auth: {
       username: '',
@@ -527,6 +532,18 @@ function sanitize(raw) {
     };
   }
 
+  if (has('sampleQs')) {
+    // Named fields only (proto-guard); questions are shown with textContent and sent to the SDK as data.
+    const q = raw.sampleQs && typeof raw.sampleQs === 'object' && !Array.isArray(raw.sampleQs) ? raw.sampleQs : {};
+    out.sampleQs = {
+      source: q.source === 'custom' ? 'custom' : 'auto',
+      items: arr(q.items).map(x => str(x, 200).trim()).filter(x => x !== '').slice(0, 8),
+      cards: bool(q.cards),
+      pills: bool(q.pills),
+      title: str(q.title, 120),
+    };
+  }
+
   if (has('auth')) out.auth = sanitizeAuth(raw.auth);
   return out;
 }
@@ -570,6 +587,7 @@ function mergeKnown(base, loaded) {
   out.personalLb = { ...base.personalLb, ...(loaded.personalLb || {}) };
   out.drill = { ...base.drill, ...(loaded.drill || {}) };
   out.errorOpts = { ...base.errorOpts, ...(loaded.errorOpts || {}) };
+  out.sampleQs = { ...base.sampleQs, ...(loaded.sampleQs || {}) };
   return out;
 }
 

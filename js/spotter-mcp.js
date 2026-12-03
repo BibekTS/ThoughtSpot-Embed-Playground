@@ -139,6 +139,84 @@ function renderMarkdown(host, raw) {
   }
 }
 
+// ── Chat history ─────────────────────────────────────────────────────────────
+// The Spotter MCP server has no "list my sessions" tool, so history is OURS: each
+// conversation's transcript (questions, prose, answer cards + their iframe_url) is
+// kept in localStorage and replayed on reopen, and its analytical_session_id is
+// restored so follow-ups continue the same server-side session. Nothing secret is
+// stored — the bearer is resolved per turn and never written here. localStorage is
+// same-origin, but it is still re-validated on every read: replayed text goes through
+// textContent and replayed iframe_urls through the same http(s) check as live ones.
+
+const HIST_KEY = 'tsplay.spotterMcp.history.v1';
+const HIST_MAX_CONVS = 20;
+const HIST_MAX_TURNS = 30;
+const HIST_MAX_ITEMS = 40;
+const HIST_MAX_TEXT = 20000;
+
+const hStr = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
+
+/** Coerce one stored conversation to the known shape (named fields only), or null. */
+function cleanConv(c) {
+  if (!c || typeof c !== 'object' || Array.isArray(c)) return null;
+  const id = hStr(c.id, 64);
+  if (!/^[\w-]{1,64}$/.test(id)) return null;
+  const turns = (Array.isArray(c.turns) ? c.turns : []).slice(0, HIST_MAX_TURNS).map((t) => ({
+    q: hStr(t?.q, 2000),
+    at: Number(t?.at) || 0,
+    items: (Array.isArray(t?.items) ? t.items : []).slice(0, HIST_MAX_ITEMS).map((i) => {
+      if (i?.k === 'answer') {
+        return {
+          k: 'answer',
+          answer_id: hStr(i.answer_id, 200),
+          answer_title: hStr(i.answer_title, 300),
+          iframe_url: /^https?:\/\//i.test(String(i.iframe_url || '')) ? hStr(i.iframe_url, 4000) : '',
+        };
+      }
+      if (i?.k === 'error') return { k: 'error', text: hStr(i.text, 2000) };
+      return { k: 'text', thinking: Boolean(i?.thinking), text: hStr(i?.text, HIST_MAX_TEXT) };
+    }),
+  })).filter((t) => t.q);
+  if (!turns.length) return null;
+  return {
+    id,
+    host: hStr(c.host, 300),
+    dataSourceId: hStr(c.dataSourceId, 64),
+    sourceName: hStr(c.sourceName, 200),
+    title: hStr(c.title, 160) || turns[0].q.slice(0, 160),
+    createdAt: Number(c.createdAt) || 0,
+    updatedAt: Number(c.updatedAt) || 0,
+    turns,
+  };
+}
+
+function loadHistory() {
+  try {
+    const v = JSON.parse(localStorage.getItem(HIST_KEY) || '[]');
+    return Array.isArray(v) ? v.map(cleanConv).filter(Boolean) : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+function saveHistory(list) {
+  let keep = list.slice(0, HIST_MAX_CONVS);
+  // Best effort: on a quota error drop the oldest conversations until it fits.
+  while (keep.length) {
+    try { localStorage.setItem(HIST_KEY, JSON.stringify(keep)); return; } catch (_) { keep = keep.slice(0, -1); }
+  }
+  try { localStorage.removeItem(HIST_KEY); } catch (_) {}
+}
+
+const fmtWhen = (ms) => {
+  if (!ms) return '';
+  const d = new Date(ms);
+  const today = new Date();
+  return d.toDateString() === today.toDateString()
+    ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    : d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+};
+
 /** Read an SSE body, invoking onEvent for each `data:` payload. */
 async function readSse(response, onEvent, signal) {
   const reader = response.body.getReader();
@@ -173,6 +251,7 @@ async function readSse(response, onEvent, signal) {
  * @param {HTMLElement} container
  * @param {{ apiBase?: string, tsHost?: string, dataSourceId?: string, sourceName?: string,
  *           showThinking?: boolean, frameHeight?: number|'auto', liveboardName?: string, hideTokens?: boolean,
+ *           sampleQuestions?: string[] | Promise<string[]>,
  *           getToken?: () => Promise<{ ok: boolean, token?: string, error?: string }>,
  *           onEvent?: (kind: string, msg: string) => void }} opts
  * @returns {{ destroy(): void }}
@@ -216,7 +295,16 @@ export function renderSpotterMcpChat(container, opts = {}) {
   sessChip.appendChild(sessVal);
   chips.append(srcChip, sessChip);
   head.appendChild(chips);
+  const histBtn = el('button', 'sec-add smcp-hist-btn', 'History');
+  histBtn.type = 'button';
+  histBtn.setAttribute('aria-expanded', 'false');
+  head.appendChild(histBtn);
   panel.appendChild(head);
+
+  // History drawer: past conversations on THIS cluster, newest first.
+  const hist = el('div', 'smcp-hist');
+  hist.hidden = true;
+  panel.appendChild(hist);
 
   const logEl = el('div', 'smcp-log');
   logEl.setAttribute('aria-live', 'polite');
@@ -226,12 +314,23 @@ export function renderSpotterMcpChat(container, opts = {}) {
   const empty = el('div', 'smcp-empty');
   empty.appendChild(el('div', 'smcp-empty-t', 'Ask a question to start an analysis session'));
   const hints = el('div', 'smcp-empty-hints');
-  for (const q of ['What were total sales last year?', 'Sales by region', 'Why did revenue drop in Q3?']) {
-    const b = el('button', 'smcp-hint', q);
-    b.type = 'button';
-    b.addEventListener('click', () => { input.value = q; form.requestSubmit(); });
-    hints.appendChild(b);
-  }
+  // Sample questions: an array, or a promise of one (ThoughtSpot's suggestions for the pinned model are
+  // fetched over REST). Empty / failed → the generic starters. Text only — they are TS-authored.
+  const fillHints = (list) => {
+    hints.textContent = '';
+    const qs = Array.isArray(list) && list.length ? list : ['What were total sales last year?', 'Sales by region', 'Why did revenue drop in Q3?'];
+    for (const q of qs) {
+      const b = el('button', 'smcp-hint', q);
+      b.type = 'button';
+      b.addEventListener('click', () => { input.value = q; form.requestSubmit(); });
+      hints.appendChild(b);
+    }
+  };
+  const sq = opts.sampleQuestions;
+  if (sq && typeof sq.then === 'function') {
+    hints.appendChild(el('span', 'smcp-hint-wait', 'Loading suggested questions…'));
+    sq.then(fillHints, () => fillHints(null));
+  } else fillHints(sq);
   empty.appendChild(hints);
   logEl.appendChild(empty);
 
@@ -273,6 +372,131 @@ export function renderSpotterMcpChat(container, opts = {}) {
   const controller = new AbortController();
   // Every answer this session has produced → the create_dashboard payload.
   const sessionAnswers = new Map(); // answer_id -> { title, include: () => boolean }
+
+  // The conversation being recorded (null until the first turn gets a session id).
+  let currentConv = null;
+
+  function persist() {
+    if (!currentConv) return;
+    currentConv.updatedAt = Date.now();
+    const clean = cleanConv(currentConv);
+    if (!clean) return;
+    saveHistory([clean, ...loadHistory().filter((c) => c.id !== clean.id)]);
+    if (!hist.hidden) renderHistory();
+  }
+
+  function renderHistory() {
+    hist.textContent = '';
+    const top = el('div', 'smcp-hist-top');
+    top.appendChild(el('span', 'smcp-hist-t', 'Chat history'));
+    const mine = loadHistory().filter((c) => c.host === tsOrigin);
+    if (mine.length) {
+      const clear = el('button', 'smcp-hist-clear', 'Clear all');
+      clear.type = 'button';
+      clear.addEventListener('click', () => {
+        saveHistory(loadHistory().filter((c) => c.host !== tsOrigin));
+        log('MCP', 'history: cleared');
+        renderHistory();
+      });
+      top.appendChild(clear);
+    }
+    hist.appendChild(top);
+    if (!mine.length) {
+      hist.appendChild(el('div', 'smcp-hist-none', 'No saved conversations yet. Each conversation you have here is saved in this browser.'));
+      return;
+    }
+    const ul = el('ul', 'smcp-hist-list');
+    for (const c of mine) {
+      const li = el('li', `smcp-hist-row${currentConv && currentConv.id === c.id ? ' is-current' : ''}`);
+      const open = el('button', 'smcp-hist-open');
+      open.type = 'button';
+      open.appendChild(el('span', 'smcp-hist-title', c.title));
+      const answers = c.turns.reduce((n, t) => n + t.items.filter((i) => i.k === 'answer').length, 0);
+      const meta = [fmtWhen(c.updatedAt), c.sourceName, `${c.turns.length} question${c.turns.length === 1 ? '' : 's'}`,
+        `${answers} chart${answers === 1 ? '' : 's'}`].filter(Boolean).join(' · ');
+      open.appendChild(el('span', 'smcp-hist-meta', meta));
+      open.addEventListener('click', () => openConversation(c));
+      const del = el('button', 'smcp-hist-del', '×');
+      del.type = 'button';
+      del.title = 'Delete this conversation';
+      del.setAttribute('aria-label', `Delete “${c.title}”`);
+      del.addEventListener('click', () => {
+        saveHistory(loadHistory().filter((x) => x.id !== c.id));
+        if (currentConv && currentConv.id === c.id) currentConv = null;
+        renderHistory();
+      });
+      li.append(open, del);
+      ul.appendChild(li);
+    }
+    hist.appendChild(ul);
+  }
+
+  function toggleHistory(show = hist.hidden) {
+    hist.hidden = !show;
+    histBtn.setAttribute('aria-expanded', String(show));
+    histBtn.classList.toggle('is-on', show);
+    if (show) renderHistory();
+  }
+
+  /** Empty the transcript and session — shared by "New session" and reopening history. */
+  function clearTranscript() {
+    sessionId = null;
+    currentConv = null;
+    sessVal.textContent = '—';
+    logEl.textContent = '';
+    sessionAnswers.clear();
+    lbNote.textContent = '';
+    lbDesc.value = '';
+    updateLbBar();
+  }
+
+  /**
+   * Replay a saved conversation: the same DOM the live stream built, then re-adopt its
+   * session id so the next question is a follow-up in that ThoughtSpot session. Each
+   * answer gets a FRESH marker iframe from its saved iframe_url, which the auto frame
+   * renderer swaps for an authenticated embed exactly as it does for a live answer.
+   */
+  function openConversation(conv) {
+    if (busy) return;
+    clearTranscript();
+    toggleHistory(false);
+    currentConv = conv;
+    sessionId = conv.id;
+    sessVal.textContent = conv.id;
+    const note = el('div', 'smcp-hist-note',
+      `Reopened from history · started ${new Date(conv.createdAt || conv.updatedAt).toLocaleString()}`
+      + (conv.sourceName ? ` · ${conv.sourceName}` : ''));
+    addNode(note);
+    let charts = 0;
+    for (const turn of conv.turns) {
+      addMessage(turn.q, 'user');
+      const cards = new Map();
+      for (const item of turn.items) {
+        if (item.k === 'answer') {
+          renderAnswer(item, cards);
+          if (item.iframe_url) charts += 1;
+        } else if (item.k === 'error') {
+          addMessage(item.text, 'error');
+        } else if (item.text && (!item.thinking || showThinking)) {
+          let body;
+          if (item.thinking) {
+            const d = el('details', 'smcp-think');
+            d.appendChild(el('summary', null, 'Reasoning'));
+            body = el('div', 'smcp-think-body');
+            d.appendChild(body);
+            addNode(d);
+          } else {
+            body = addNode(el('div', 'smcp-msg agent'));
+          }
+          renderMarkdown(body, item.text);
+        }
+      }
+    }
+    log('MCP', `history: reopened session ${conv.id} — ${conv.turns.length} question(s), ${charts} chart(s); follow-ups continue this session`);
+    input.focus();
+  }
+
+  histBtn.addEventListener('click', () => toggleHistory());
 
   // Swap the MCP marker iframes we append for real SDK embeds. Requires init() to have
   // run (app.js does that on Connect); if the SDK isn't ready the answers still render
@@ -481,14 +705,17 @@ export function renderSpotterMcpChat(container, opts = {}) {
     // Removed in a finally: getToken(), fetch() and readSse() can each throw (network drop, abort,
     // a relay 5xx), and every throw used to strand the three bouncing dots in the transcript for
     // the rest of the session. .remove() is idempotent, so the happy-path removals still stand.
+    // This turn's history record; it joins a conversation once the session event names one.
+    const rec = { q: question, at: Date.now(), items: [] };
     try {
-      await askTurn(question, typing);
+      await askTurn(question, typing, rec);
     } finally {
       typing.remove();
+      persist(); // save what we have, even for an errored or aborted turn
     }
   }
 
-  async function askTurn(question, typing) {
+  async function askTurn(question, typing, rec) {
     const cards = new Map(); // answer_id -> card element
 
     // One live node per lane for this turn. The wire interleaves reasoning and
@@ -511,7 +738,9 @@ export function renderSpotterMcpChat(container, opts = {}) {
         body = el('div', 'smcp-msg agent');
         addNode(body);
       }
-      lanes[key] = { body, raw: '', pending: '' };
+      const item = { k: 'text', thinking, text: '' };
+      rec.items.push(item);
+      lanes[key] = { body, raw: '', pending: '', item };
       return lanes[key];
     };
 
@@ -537,6 +766,7 @@ export function renderSpotterMcpChat(container, opts = {}) {
       if (more) drainTimer = requestAnimationFrame(drainStep);
     };
     const queueText = (lane, text) => {
+      lane.item.text += text;
       lane.pending += text;
       if (!drainTimer) drainTimer = requestAnimationFrame(drainStep);
     };
@@ -597,6 +827,13 @@ export function renderSpotterMcpChat(container, opts = {}) {
         case 'session':
           sessionId = evt.sessionId; // reused on every follow-up question
           sessVal.textContent = evt.sessionId;
+          if (!currentConv || currentConv.id !== evt.sessionId) {
+            currentConv = {
+              id: evt.sessionId, host: tsOrigin, dataSourceId, sourceName,
+              title: question.slice(0, 160), createdAt: Date.now(), updatedAt: Date.now(), turns: [],
+            };
+          }
+          if (!currentConv.turns.includes(rec)) currentConv.turns.push(rec);
           if (evt.isNew) log('MCP', `new analysis session ${evt.sessionId}`);
           break;
         case 'text': {
@@ -615,6 +852,13 @@ export function renderSpotterMcpChat(container, opts = {}) {
           const isNewCard = !cards.has(evt.answer_id);
           if (isNewCard) flushLanes(); // complete the prose above before the chart lands
           renderAnswer(evt, cards);
+          {
+            // Record it; the repeat sighting (final version) overwrites the preview's fields.
+            let item = rec.items.find((i) => i.k === 'answer' && i.answer_id === evt.answer_id);
+            if (!item) { item = { k: 'answer', answer_id: evt.answer_id || '' }; rec.items.push(item); }
+            item.answer_title = evt.answer_title || item.answer_title || '';
+            if (evt.iframe_url) item.iframe_url = evt.iframe_url;
+          }
           // Prose that follows a chart is commentary ON it — start fresh nodes so
           // it lands below the chart instead of back up in the earlier bubble.
           if (isNewCard) lanes = { thinking: null, final: null };
@@ -624,6 +868,7 @@ export function renderSpotterMcpChat(container, opts = {}) {
         case 'error':
           typing.remove();
           addMessage(evt.message, 'error');
+          rec.items.push({ k: 'error', text: String(evt.message || '') });
           log('MCP', `✗ ${evt.message}`);
           break;
         case 'update':
@@ -679,14 +924,9 @@ export function renderSpotterMcpChat(container, opts = {}) {
   });
 
   reset.addEventListener('click', () => {
-    sessionId = null;
-    sessVal.textContent = '—';
-    logEl.textContent = '';
+    if (busy) return;
+    clearTranscript();
     logEl.appendChild(empty);
-    sessionAnswers.clear();
-    lbNote.textContent = '';
-    lbDesc.value = '';
-    updateLbBar();
     log('MCP', 'session cleared — the next question starts a new one');
     input.focus();
   });

@@ -73,9 +73,33 @@ const EMBED_BLURBS = {
 const LB_DOWNLOAD_ACTIONS = ['DownloadLiveboard', 'DownloadLiveboardAsContinuousPDF',
   'DownloadLiveboardAsA4Pdf', 'DownloadLiveboardAsCsv', 'DownloadLiveboardAsXlsx'];
 const VIZ_DOWNLOAD_ACTIONS = ['Download', 'DownloadAsPdf', 'DownloadAsCsv', 'DownloadAsXlsx'];
+// SearchEmbed: every SDK Action that applies to the Search / Answer page, grouped by the surface it
+// sits on (names checked against the SDK 1.55.0 Action enum, 2026-12-03). Rows render under these
+// group headings; sectionActions() drops any name the loaded SDK's Action enum lacks.
+const ACTION_GROUPS = {
+  search: [
+    ['Data panel', ['ChooseDataSources', 'CollapseDataSources', 'CollapseDataPanel',
+      'AddDataPanelObjects', 'AddFormula', 'AddParameter', 'AddColumnSet', 'AddQuerySet']],
+    ['Answer toolbar & ⋯ menu', ['Save', 'MakeACopy', 'Share', 'Pin', 'Present', 'AddToFavorites',
+      'SpotIQAnalyze', 'ShowUnderlyingData', 'QueryDetailsButtons', 'AnswerChartSwitcher', 'Monitor', 'CreateMonitor',
+      'ShowVersionHistory', 'EnableVersionControl', 'DisableVersionControl',
+      'SwitchToNewChartExperience', 'SwitchToClassicChartExperience', 'DisableChipReorder']],
+    ['Download', [...VIZ_DOWNLOAD_ACTIONS, 'DownloadAsPng']],
+    ['TML', ['TML', 'ExportTML', 'EditTML', 'UpdateTML']],
+    ['Sync & publish', ['SyncToSheets', 'SyncToOtherApps', 'ManagePipelines', 'Publish', 'ManagePublishing', 'Unpublish']],
+    ['Right-click (data point)', ['DrillDown', 'DrillInclude', 'DrillExclude', 'CopyToClipboard']],
+    ['Axis / column menu', ['AxisMenuAggregate', 'AxisMenuCompare', 'AxisMenuConditionalFormat', 'AxisMenuFilter',
+      'AxisMenuGroup', 'AxisMenuMerge', 'AxisMenuNumberFormat', 'AxisMenuPosition', 'AxisMenuRemove',
+      'AxisMenuRename', 'AxisMenuSort', 'AxisMenuTextWrapping', 'AxisMenuTimeBucket']],
+    ['Chart settings (new chart experience)', ['ChartTypeSettings', 'AxisSettings', 'ColumnSettings', 'DataLabelSettings',
+      'DisplaySettings', 'LayoutSettings', 'LegendSettings', 'TooltipSettings', 'QuerySettings', 'CustomSettings',
+      'MuzeAiSettings', 'RAnalysisSettings']],
+    ['Edit', ['Edit']],
+  ],
+};
 const ACTIONS = {
-  search:   [...VIZ_DOWNLOAD_ACTIONS, 'Edit', 'Share', 'Pin', 'DrillDown', 'ShowUnderlyingData', 'SpotIQAnalyze'],
-  spotter:  ['Share', 'Pin', 'SpotIQAnalyze'],
+  search:   ACTION_GROUPS.search.flatMap(([, names]) => names),
+  spotter:  ['Share', 'Pin', 'SpotIQAnalyze', 'QuickSearchPill', 'DeepAnalysisPill', 'DataLiteracyPill'],
   liveboard: [...LB_DOWNLOAD_ACTIONS, ...VIZ_DOWNLOAD_ACTIONS,
     'Edit', 'MakeACopy', 'Share', 'Pin', 'Explore', 'DrillDown', 'ShowUnderlyingData', 'LiveboardInfo', 'LiveboardUsers', 'SpotIQAnalyze', 'AskAi', 'SpotterOnLiveboard', 'EditLiveboard', 'EditVisualization', 'PersonalizedViewsDropdown', 'AddToFavorites'],
   viz:      [...VIZ_DOWNLOAD_ACTIONS, 'Share', 'Pin', 'Explore', 'DrillDown', 'ShowUnderlyingData', 'SpotIQAnalyze'],
@@ -89,6 +113,17 @@ ACTIONS['spotter-audience'] = ACTIONS.spotter;
 
 // Per-action scope tooltips for the "Modify actions" rows (which surface to hover title).
 const ACTION_HINTS = {
+  AddDataPanelObjects: 'Data panel: the whole “+ Add” button (Formula, Parameter, Input Table, Column set, Query set). Hide this to remove the button, not the five items one by one.',
+  AddFormula: 'Data panel “+ Add” menu: Formula.',
+  AddParameter: 'Data panel “+ Add” menu: Parameter.',
+  AddColumnSet: 'Data panel “+ Add” menu: Column set.',
+  AddQuerySet: 'Data panel “+ Add” menu: Query set.',
+  ChooseDataSources: 'Search page: the Choose sources button (switch the data source).',
+  CollapseDataPanel: 'Search page: the icon that collapses the data panel.',
+  CollapseDataSources: 'Search page: the icon that collapses the data sources panel.',
+  QuickSearchPill: 'Starter-prompt pill “Search” under the Spotter input. Only drawn when starter prompts are on (Spotter 3 chat interface or the new Spotter experience). Hide only — Disable leaves the pill clickable.',
+  DeepAnalysisPill: 'Starter-prompt pill “Deep analysis” under the Spotter input. Only drawn when starter prompts are on. Hide only — Disable leaves the pill clickable.',
+  DataLiteracyPill: 'Starter-prompt pill “Know your data” under the Spotter input. Only drawn when starter prompts are on. Hide only — Disable leaves the pill clickable.',
   PersonalizedViewsDropdown: 'Liveboard-level: the "Select view" (Personalized Views) dropdown at the left of the filter chips.',
   AddToFavorites: 'The Favorite star. Hide/disable only — the SDK has no HostEvent to toggle a favorite.',
   DownloadLiveboard: 'Liveboard-level: the whole-board Download button. Leave visible to keep Liveboard exports working.',
@@ -128,6 +163,7 @@ const DISPLAY = {
     ['disableSourceSelection', 'Disable source switch', false],
     ['hideSourceSelection', 'Hide source selection', false],
     ['hideSampleQuestions', 'Hide sample questions', false],
+    ['enableStarterPrompts', 'Show starter prompts', false],
     ['updatedSpotterChatPrompt', 'Spotter 3 chat interface', false],
     ['enablePastConversationsSidebar', 'Chat history sidebar', false],
     ['enableStopAnswerGenerationEmbed', 'Stop-generation button', false],
@@ -182,7 +218,8 @@ const HINTS = {
   hideResults: 'Hide the results chart/table, leaving only the search bar.',
   forceTable: 'Always render results as a table instead of the auto-picked chart.',
   // spotter
-  hideSampleQuestions: 'Hide the suggested/sample questions shown before searching.',
+  hideSampleQuestions: 'Hide the suggested/sample questions shown before searching (classic Spotter).',
+  enableStarterPrompts: 'Show the starter-prompt pills (Search, Deep analysis, Know your data) under the Spotter input; clicking one lists sample questions generated for the model (spotterChatConfig.enableStarterPrompts). Off by default in embeds. Only appears together with “Spotter 3 chat interface” or the new Spotter experience — the classic UI never shows them. Needs SDK 1.51.0+ / cluster 26.8.0.cl+.',
   disableSourceSelection: 'Lock the Spotter data source — visible but not switchable.',
   hideSourceSelection: 'Hide the Spotter data source selector entirely.',
   updatedSpotterChatPrompt: 'Turn on the new Spotter 3 chat interface (updatedSpotterChatPrompt). Off by default — the cluster must have the Spotter 3 experience enabled for this to take effect. Needs SDK 1.45.0+ / cluster 26.2.0.cl+.',
@@ -1061,6 +1098,7 @@ function render() {
   dtClosePanel(); // the detail rows belong to a specific clicked point — never survive a re-render
   document.getElementById('cc-modal')?.remove(); // the column picker belongs to the table being replaced
   const s = getState();
+  document.getElementById('sq-cards')?.remove(); // question cards belong to the embed being replaced
   renderPersonalStrip(); // paint/refresh the Personal-liveboards tab strip on every render path
   // fullHeight makes the SDK grow the iframe to the Liveboard's content height; the stage must then
   // scroll and stop pinning the iframe to 100% (see the .full-height rules in styles.css). Drive
@@ -1203,6 +1241,7 @@ function render() {
       if (str === '__NO_COOKIE__' || str === '__AUTH_FAILURE__') { authFailed = true; setOverlay('not-logged-in'); return; }
       showRenderError(str);
     },
+    onSoftError(msg) { toast(`ThoughtSpot reported an error (the embed is still usable): ${msg}`); },
     onEvent: logEvent,
   }, {
     hiddenActions: lock ? [] : hiddenActionKeys(s).map(k => Action[k]).filter(Boolean),
@@ -1214,7 +1253,9 @@ function render() {
     // first option's table (plus the always-visible charts).
     flags: { ...(s.flags[s.section] || {}), ...(hostHeaderOn(s) ? hostFlags(s) : {}), ...displayByInitialConfig(s) },
     spotterQuery: (s.section === 'spotter' || s.section === 'spotter-audience') ? pendingSpotterQuery : null,
+    starterQuestions: sqPillQuestions(s),
   });
+  sqCardsShow(s); // host-drawn question cards over the Spotter AI landing (when on)
   audienceBarSync(); // shows the host "Create audience" bar only on the Audience builder
   pendingSpotterQuery = null; // consumed — only auto-runs on the render triggered by the bridge
   flowStart(); // SDK is now creating the iframe & opening the postMessage bridge
@@ -2604,6 +2645,7 @@ function renderInspectorBody() {
   if (['search', 'liveboard', 'liveboard-custom', 'viz', 'ai-highlights', 'drillthrough'].includes(s.section)) body.appendChild(sectionParams(s));
   body.appendChild(groupLbl('Behavior'));
   if ((DISPLAY[s.section] || []).length) body.appendChild(sectionDisplay(s));
+  if (s.section === 'spotter') body.appendChild(sectionSampleQs(s));
   body.appendChild(sectionActions(s));
   if (['liveboard', 'liveboard-custom', 'viz', 'fullapp', 'ai-highlights'].includes(s.section)) body.appendChild(sectionCustomActions(s));
   if (['liveboard', 'liveboard-custom', 'viz', 'ai-highlights'].includes(s.section)) body.appendChild(sectionExport(s));
@@ -2672,6 +2714,7 @@ function renderMcpInspector(s, body) {
     + 'and framing; it cannot grant access to data the signed-in user can’t already see.';
   src.append(ctxLbl, ctxArea, ctxNote);
   body.appendChild(accordion('Session', 'create_analysis_session', src, true));
+  body.appendChild(sectionSampleQs(s));
 
   // ── Transcript ─────────────────────────────────────────────────────────────
   const chat = el('div', 'sec-body');
@@ -3640,7 +3683,33 @@ function sectionActions(s) {
   }
   const tbl = el('div', 'act-tbl');
   tbl.appendChild(el('div', 'act-hdr', '<span>Action</span><span>Hide</span><span>Disable</span>'));
-  list.forEach(a => {
+  // Grouped sections (SearchEmbed) get a heading per surface; others render as one flat list.
+  const groups = ACTION_GROUPS[s.section] || [[null, list]];
+  groups.forEach(([label, names]) => {
+    const known = names.filter(a => Action[a]); // a name the loaded SDK lacks would be silently dropped
+    if (!known.length) return;
+    if (label) tbl.appendChild(el('div', 'act-group', label));
+    known.forEach(addRow);
+  });
+  if (ACTION_GROUPS[s.section]) {
+    // Long grouped list: a filter box narrows rows by name or hint (headings with no match hide too).
+    const q = el('input', 'act-filter'); q.type = 'search'; q.placeholder = 'Filter actions…';
+    q.setAttribute('aria-label', 'Filter actions');
+    q.addEventListener('input', () => {
+      const needle = q.value.trim().toLowerCase();
+      let heading = null, shown = 0;
+      const flush = () => { if (heading) heading.hidden = shown === 0; };
+      [...tbl.children].forEach(n => {
+        if (n.classList.contains('act-group')) { flush(); heading = n; shown = 0; return; }
+        if (!n.classList.contains('act-row')) return;
+        const hit = !needle || `${n.dataset.action} ${n.title}`.toLowerCase().includes(needle);
+        n.hidden = !hit; if (hit) shown++;
+      });
+      flush();
+    });
+    c.appendChild(q);
+  }
+  function addRow(a) {
     const row = el('div', 'act-row');
     if (ACTION_HINTS[a]) row.title = ACTION_HINTS[a];
     row.appendChild(el('span', 'act-name', a));
@@ -3648,10 +3717,14 @@ function sectionActions(s) {
     const dis = el('input', 'act-disable'); dis.type = 'checkbox'; dis.checked = s.disabledActions.includes(a);
     hide.addEventListener('change', () => toggleAction('hiddenActions', a, hide.checked));
     dis.addEventListener('change', () => toggleAction('disabledActions', a, dis.checked));
+    row.dataset.action = a;
     row.append(hide, dis);
     tbl.appendChild(row);
-  });
+  }
   c.appendChild(tbl);
+  if (s.section === 'search') {
+    c.appendChild(el('div', 'sec-note', 'No Action exists for <strong>Input Table</strong> in the data panel’s “+ Add” menu: hide it with a CSS rule in Custom styles, or hide the whole button with <strong>AddDataPanelObjects</strong>.'));
+  }
   // Single global tooltip the SDK shows on hover over ANY disabled (greyed-out) action.
   c.appendChild(textField('Disabled-action reason', s.disabledActionReason,
     v => { setState({ disabledActionReason: v }); render(); },
@@ -4754,6 +4827,156 @@ function destroySpotterMcp() {
   spotterMcpPanel = null;
 }
 
+// ── Sample questions ─────────────────────────────────────────────────────────────────────────
+// One list (state.sampleQs) feeds three surfaces: host-drawn question cards over the Spotter AI landing,
+// custom questions inside ThoughtSpot's own starter-prompt pills, and the Spotter Chat (MCP) empty-state
+// hints. source 'auto' = ThoughtSpot's suggestions for the model (REST /ai/relevant-questions/), cached
+// per host|model; 'custom' = the user's own lines. All question text reaches the DOM via textContent.
+const sqAuto = new Map(); // `${host}|${modelId}` → Promise<string[]> (kept even on failure: one try per model)
+const SQ_DEFAULT_TITLE = 'Where do we start?';
+
+/** Promise of the questions for the current setup ([] when there are none / not connected). */
+function sqQuestions(s) {
+  const q = s.sampleQs;
+  if (q.source === 'custom') return Promise.resolve(q.items);
+  if (!s.host || !s.worksheetId || !connected) return Promise.resolve([]);
+  const key = `${s.host}|${s.worksheetId}`;
+  if (!sqAuto.has(key)) {
+    logEvent('REST', 'POST /ai/relevant-questions/ (sample questions)');
+    sqAuto.set(key, Discovery.aiRelevantQuestions(s.host, {
+      query: 'What are the most useful questions to ask about this data?', worksheetIds: [s.worksheetId], limit: 4,
+    }).then(r => {
+      logEvent('REST', `/ai/relevant-questions/ → ${r.ok ? `${r.questions.length} question(s)` : 'HTTP ' + (r.status || 'error')}`);
+      if (!r.ok) { sqAuto.delete(key); return []; } // let a later render retry a failed call
+      return r.questions.map(x => (typeof x?.query === 'string' ? x.query.trim() : '')).filter(Boolean).slice(0, 4);
+    }));
+  }
+  return sqAuto.get(key);
+}
+
+/** Custom questions to put in ThoughtSpot's native pills — only the user's own list, never 'auto'
+ *  (the pills already show ThoughtSpot's generated questions without any config). */
+function sqPillQuestions(s) {
+  const q = s.sampleQs;
+  return s.section === 'spotter' && q?.pills && q.source === 'custom' ? q.items : [];
+}
+
+let sqCardsGen = 0; // guards a slow auto fetch from painting into a newer render's cards
+function sqCardsShow(s) {
+  document.getElementById('sq-cards')?.remove();
+  if (s.section !== 'spotter' || !s.sampleQs?.cards) return;
+  const gen = ++sqCardsGen;
+  const wrap = el('div', 'sq-cards'); wrap.id = 'sq-cards';
+  const inner = el('div', 'sq-inner');
+  const title = el('h2', 'sq-title'); title.textContent = s.sampleQs.title || SQ_DEFAULT_TITLE;
+  const ws = (discovered.worksheets || []).find(w => w.id === s.worksheetId);
+  const sub = el('div', 'sq-sub');
+  sub.textContent = ws ? `Pick a question about ${ws.name}, or ask your own.` : 'Pick a question, or ask your own.';
+  const list = el('div', 'sq-list');
+  const wait = el('div', 'sq-note'); wait.textContent = 'Loading suggested questions…';
+  list.appendChild(wait);
+  const own = el('button', 'sq-own'); own.type = 'button'; own.textContent = 'Ask my own question';
+  own.addEventListener('click', () => { wrap.remove(); logEvent('Info', 'Question cards dismissed'); });
+  inner.append(title, sub, list, own);
+  wrap.appendChild(inner);
+  $('#embed-area').appendChild(wrap);
+  sqQuestions(s).then(qs => {
+    if (gen !== sqCardsGen) return;
+    list.textContent = '';
+    if (!qs.length) {
+      const none = el('div', 'sq-note');
+      none.textContent = s.sampleQs.source === 'custom'
+        ? 'No questions yet. Add your own under Sample questions in the panel.'
+        : 'ThoughtSpot suggested no questions for this model. Switch Sample questions to “My own questions”.';
+      list.appendChild(none);
+      return;
+    }
+    for (const q of qs) {
+      const b = el('button', 'sq-card'); b.type = 'button'; b.textContent = q;
+      b.addEventListener('click', () => sqAsk(q));
+      list.appendChild(b);
+    }
+  });
+}
+
+/** A card click: drop the cards and run the question in the live Spotter embed. */
+function sqAsk(q) {
+  document.getElementById('sq-cards')?.remove();
+  if (!currentEmbed) return;
+  Promise.resolve()
+    .then(() => currentEmbed.trigger(HostEvent.SpotterSearch, { query: q, executeSearch: true }))
+    .then(() => logEvent('HostEvent', `SpotterSearch: "${q}"`), e => logEvent('HostEvent', `✗ SpotterSearch: ${e?.message || e}`));
+}
+
+function sqCardsCodeLines(s) {
+  const custom = s.sampleQs.source === 'custom';
+  const L = ['', '// ── Sample-question cards over the Spotter landing (your own UI) ──────────────────'];
+  if (custom) L.push(`const questions = ${JSON.stringify(s.sampleQs.items)};`);
+  else {
+    L.push('// ThoughtSpot\'s suggestions for the model: POST /api/rest/2.0/ai/relevant-questions/');
+    L.push(`const res = await fetch(${JSON.stringify((s.host || 'https://your-instance.thoughtspot.cloud') + '/api/rest/2.0/ai/relevant-questions/')}, {`);
+    L.push('  // token = the bearer your server minted for this user (the same one the embed signs in with)');
+    L.push('  method: \'POST\', headers: { \'Content-Type\': \'application/json\', Authorization: `Bearer ${token}` },');
+    L.push(`  body: JSON.stringify({ query: 'What are the most useful questions to ask about this data?', metadata_context: { data_source_identifiers: [${JSON.stringify(s.worksheetId)}] }, limit_relevant_questions: 4 }),`);
+    L.push('});');
+    L.push('const questions = ((await res.json()).relevant_questions || []).map(q => q.query);');
+  }
+  L.push('// Draw a card per question over the embed; a click hides the cards and asks Spotter:');
+  L.push('function askSpotter(question) {');
+  L.push('  document.getElementById(\'question-cards\').hidden = true;');
+  L.push('  embed.trigger(HostEvent.SpotterSearch, { query: question, executeSearch: true });');
+  L.push('}');
+  return L;
+}
+
+/** Inspector section — Spotter AI (cards / pills / list) and Spotter Chat MCP (list only). */
+function sectionSampleQs(s) {
+  const q = s.sampleQs;
+  const mcp = s.section === 'spotter-chat';
+  const c = el('div', 'sec-body');
+  const set = (patch) => { setState({ sampleQs: { ...getState().sampleQs, ...patch } }); renderInspector(); render(); };
+  const note = (txt) => { const n = el('div', 'sec-note'); n.textContent = txt; return n; };
+  if (mcp) {
+    c.appendChild(note('The question buttons shown in the empty chat before the first question. A click asks it.'));
+  } else {
+    c.appendChild(toggleField('Question cards on landing', q.cards, v => set({ cards: v }),
+      'Your own UI: a greeting and up to 4 question cards drawn OVER the embed, like the SpotterCode panel. A click hides them and runs the question with HostEvent.SpotterSearch. “Ask my own question” dismisses them. Works with every Spotter UI.'));
+    if (q.cards) c.appendChild(textField('Greeting', q.title, v => set({ title: v.slice(0, 120) }), SQ_DEFAULT_TITLE));
+  }
+  c.appendChild(enumSelect('Questions', q.source, [
+    { value: 'auto', label: 'Suggested by ThoughtSpot' },
+    { value: 'custom', label: 'My own questions' },
+  ], v => set({ source: v }),
+  'Suggested = POST /ai/relevant-questions/ for the selected model (ThoughtSpot’s AI picks 4). My own = the list below, saved in the share link.'));
+  if (q.source === 'custom') {
+    const lbl = el('label', 'fld-lbl'); lbl.textContent = 'One question per line (up to 8)';
+    const ta = document.createElement('textarea');
+    ta.className = 'inp sq-ta'; ta.rows = 5; ta.dataset.focusKey = 'sq-items';
+    ta.placeholder = 'What were total sales last year?\nTop 10 products by revenue';
+    ta.value = q.items.join('\n');
+    ta.addEventListener('change', () => set({ items: ta.value.split('\n').map(x => x.trim().slice(0, 200)).filter(Boolean).slice(0, 8) }));
+    c.append(lbl, ta);
+    if (!mcp) {
+      c.appendChild(toggleField('Also put them in ThoughtSpot’s pills', q.pills, v => set({ pills: v }),
+        'spotterChatConfig.starterPrompts.quick.questions — your questions replace ThoughtSpot’s under its own “Search” pill (first 4 shown). Turns starter prompts on. Only the Spotter 3 chat interface or the new Spotter experience draws the pills. Needs SDK 1.53.0+ / cluster 26.10.0.cl+.'));
+    }
+  } else {
+    const prev = el('div', 'sq-preview');
+    prev.appendChild(note(mcp && !s.worksheetId ? 'Pin a data source above to get ThoughtSpot’s suggestions; with Auto, generic starters show.'
+      : !connected ? 'Connect to load ThoughtSpot’s suggestions.' : 'Loading suggestions…'));
+    c.appendChild(prev);
+    if (connected && s.worksheetId) sqQuestions(s).then(qs => {
+      prev.textContent = '';
+      if (!qs.length) { prev.appendChild(note('ThoughtSpot suggested none for this model.')); return; }
+      const ul = el('ul', 'sq-prev-list');
+      for (const t of qs) { const li = el('li'); li.textContent = t; ul.appendChild(li); }
+      prev.appendChild(ul);
+    });
+  }
+  const active = mcp ? (q.source === 'custom' ? 1 : 0) : (q.cards ? 1 : 0) + (sqPillQuestions(s).length ? 1 : 0);
+  return accordion('Sample questions', active || '', c);
+}
+
 /**
  * The bearer the MCP relay runs as — OUR credential, resolved fresh per turn:
  *   • Trusted auth → the token we already minted and handed to the SDK.
@@ -4784,6 +5007,7 @@ function mountSpotterMcp(s) {
     dataSourceId: s.worksheetId || '',
     sourceName: ws ? ws.name : '',
     ...mcpPrefs,
+    sampleQuestions: sqQuestions(s),
     getToken: resolveTsBearer,
     // Drive the SDK Lifecycle tab from the panel's own log lines: this section has
     // no iframe handshake, so without this the flow steps never leave "pending".
@@ -8617,11 +8841,18 @@ function generateCode() {
     if (s.answerId) { pinnedKeys.add('answerId'); pinnedKeys.add('hideSearchBar'); }
     else { pinnedKeys.add('liveboardId'); pinnedKeys.add('vizId'); }
   }
+  const chatCfg = []; // spotterChatConfig members, emitted as ONE object (two separate keys would overwrite each other)
   Object.entries(s.flags[s.section] || {}).forEach(([k, v]) => { if (pinnedKeys.has(k)) return; if (k === 'visibleVizs' && displayByInitialConfig(s).visibleVizs) return; if (k === 'isLiveboardMasterpiecesEnabled' && v === true) return;
     // Mirrors mapSpotterFlags() in embed.js: enum key → SpotterExperienceVersion.<KEY>, the panel toggle nests in spotterChatConfig.
     if (k === 'spotterExperienceVersion') { if (SPOTTER_VERSIONS.slice(1).includes(v)) opt.push(`  spotterExperienceVersion: SpotterExperienceVersion.${v}, // new Spotter experience — needs cluster 26.11+ with it enabled by an admin`); return; }
-    if (k === 'openSpotterOnLiveboardByDefault') { if (typeof v === 'boolean') opt.push(`  spotterChatConfig: { openSpotterOnLiveboardByDefault: ${v} },`); return; }
+    if (k === 'openSpotterOnLiveboardByDefault' || k === 'enableStarterPrompts') { if (typeof v === 'boolean') chatCfg.push(`${k}: ${v}`); return; }
     opt.push(`  ${k}: ${JSON.stringify(v)},`); });
+  const pillQs = sqPillQuestions(s);
+  if (pillQs.length) {
+    if (!chatCfg.includes('enableStarterPrompts: true')) chatCfg.push('enableStarterPrompts: true');
+    chatCfg.push(`starterPrompts: { enable: true, quick: { questions: [${pillQs.slice(0, 4).map(q => `{ prompt: ${JSON.stringify(q)} }`).join(', ')}] } }`);
+  }
+  if (chatCfg.length) opt.push(`  spotterChatConfig: { ${chatCfg.join(', ')} },`);
   if (hostActionsOn(s)) opt.push('  isLiveboardHeaderSticky: false, // else the sticky header draws a faded duplicate chip row once the native action row is hidden');
   if (hostHeaderOn(s)) opt.push('  showLiveboardTitle: false, // you render the title; keeps the native filter chips (hideLiveboardHeader would drop them)', '  hideTabPanel: false, // must stay false: true makes HostEvent.SetActiveTab a silent no-op');
   const hiddenKeys = hiddenActionKeys(s);
@@ -8949,6 +9180,7 @@ function generateCode() {
     L.push('embed.on(EmbedEvent.LiveboardRendered, () => {\n  embed.trigger(HostEvent.AIHighlights);\n});');
   }
   if (s.section === 'spotter-audience') L.push(...audienceCodeLines());
+  if (s.section === 'spotter' && s.sampleQs?.cards) L.push(...sqCardsCodeLines(s));
   L.push(...errorHandlerLines(errorOptsCount(s) > 0));
   L.push('embed.render();');
   if (['liveboard', 'liveboard-custom', 'viz', 'ai-highlights'].includes(s.section)) {
