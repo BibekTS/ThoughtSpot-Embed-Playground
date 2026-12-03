@@ -39,6 +39,7 @@
  */
 
 import { spawn, spawnSync } from 'node:child_process';
+import net from 'node:net';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import { createRequire } from 'node:module';
@@ -67,30 +68,72 @@ if (!CHROME) {
 }
 
 // Whole-run watchdog: a hung CDN fetch or navigation must not stall CI indefinitely.
-const WATCHDOG_MS = 180_000; // raised from 120s when the S33/S37 probes landed (S33 alone holds 6s)
+// BOOT_CHECK_WATCHDOG_MS exists only so QA can exercise the timeout path quickly.
+const wdEnv = Number(process.env.BOOT_CHECK_WATCHDOG_MS); // setTimeout caps at 2^31-1 ms
+const WATCHDOG_MS = Number.isFinite(wdEnv) && wdEnv > 0 && wdEnv <= 2147483647 ? wdEnv : 180_000; // raised from 120s when the S33/S37 probes landed (S33 alone holds 6s)
 const watchdog = setTimeout(() => {
   console.error(`boot-check: watchdog timeout (${WATCHDOG_MS / 1000}s) — treating as failure.`);
-  process.exit(1);
+  process.exit(1); // the 'exit' handler below reaps the server (S21)
 }, WATCHDOG_MS);
+
+// Refuse an occupied port (M39): if anything already listens there, our spawned server fails to
+// bind (EADDRINUSE) and the browser would silently test whatever STALE server holds the port —
+// e.g. an orphan serving another checkout's js/ — instead of this tree.
+const portBusy = await new Promise((resolve) => {
+  const sock = net.connect({ host: '127.0.0.1', port: PORT });
+  const done = (busy) => { sock.destroy(); resolve(busy); };
+  sock.setTimeout(1000, () => done(false));
+  sock.once('connect', () => done(true));
+  sock.once('error', () => done(false));
+});
+if (portBusy) {
+  console.error(`boot-check: port ${PORT} is already in use — a stale server would be tested instead of this tree.\n`
+    + `  Find it with: lsof -nP -iTCP:${PORT} -sTCP:LISTEN`);
+  process.exit(1);
+}
 
 // Clean env like smoke-test: the frontend boot must not depend on the developer's .env.
 const env = { ...process.env, PORT: String(PORT), THOUGHTSPOT_HOST: '', TS_SECRET_KEY: '' };
-const server = spawn('node', ['server.js'], { cwd: ROOT, env, stdio: ['ignore', 'ignore', 'pipe'] });
+const server = spawn('node', ['server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
+// Reap the child on EVERY exit path (S21): process.exit() from the watchdog or a failed-ready
+// branch skips the `finally` below, which is how a week-long orphan held this port. A
+// synchronous kill is allowed inside an 'exit' handler.
+process.on('exit', () => {
+  try { server.kill('SIGTERM'); } catch { /* already gone */ }
+  // `browser` is declared further down: a TDZ ReferenceError or a dead process lands in the catch.
+  try { browser?.process()?.kill('SIGKILL'); } catch { /* not launched / already gone */ }
+});
+// A signal (Bash/`timeout` kill, CI cancel, Ctrl-C) skips 'exit' unless we exit ourselves. Our
+// listener is registered before puppeteer.launch adds its SIGTERM/SIGHUP one (which closes Chrome
+// but never exits), so ours runs first and the 'exit' handler above reaps both children.
+for (const s of ['SIGTERM', 'SIGHUP', 'SIGINT']) process.once(s, () => process.exit(128 + os.constants.signals[s]));
 let serverErr = '';
+let serverOut = '';
+let serverExited = null; // 'code N' / signal name once the child dies
 server.stderr.on('data', (d) => { serverErr += d.toString(); });
+server.stdout.on('data', (d) => { serverOut += d.toString(); });
+// 'close' (not 'exit') fires after stdout/stderr are drained, so the early-exit message is complete.
+server.once('close', (code, signal) => { serverExited = signal || `code ${code}`; });
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// Ready = OUR child printed server.js's listen-callback line (proof it bound the port) AND is
+// still alive AND answers /api/auth/config. Any responder alone is not enough (M39). Returns
+// null when ready, else a reason; a child that dies early fails at once, not after the timeout.
+const READY_LINE = `Embed Playground ready:  http://localhost:${PORT}`; // printed by server.js:813 (app.listen callback)
 async function waitForReady(timeoutMs = 8000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    try {
-      const r = await fetch(`${BASE}/api/auth/config`);
-      if (r.ok) return true;
-    } catch { /* not up yet */ }
+    if (serverExited) return `server exited early (${serverExited}).`;
+    if (serverOut.includes(READY_LINE)) {
+      try {
+        const r = await fetch(`${BASE}/api/auth/config`);
+        if (r.ok && !serverExited) return null;
+      } catch { /* not up yet */ }
+    }
     await sleep(150);
   }
-  return false;
+  return serverExited ? `server exited early (${serverExited}).` : `server did not become ready in ${timeoutMs / 1000}s.`;
 }
 
 // XSS regression probe (BACKLOG S1): an <img onerror> payload smuggled into state.auth.groups
@@ -1666,8 +1709,9 @@ async function runTrustedConnectProbe(browser) {
 let ok = false;
 let browser;
 try {
-  if (!(await waitForReady())) {
-    console.error('boot-check: server did not become ready.\n' + serverErr);
+  const notReady = await waitForReady();
+  if (notReady) {
+    console.error(`boot-check: ${notReady}\n` + serverErr + `\n--- server stdout (tail) ---\n${serverOut.slice(-500)}`);
     process.exit(1);
   }
 
