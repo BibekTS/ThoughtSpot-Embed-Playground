@@ -69,7 +69,8 @@ if (!CHROME) {
 
 // Whole-run watchdog: a hung CDN fetch or navigation must not stall CI indefinitely.
 // BOOT_CHECK_WATCHDOG_MS exists only so QA can exercise the timeout path quickly.
-const WATCHDOG_MS = Number(process.env.BOOT_CHECK_WATCHDOG_MS) || 180_000; // raised from 120s when the S33/S37 probes landed (S33 alone holds 6s)
+const wdEnv = Number(process.env.BOOT_CHECK_WATCHDOG_MS); // setTimeout caps at 2^31-1 ms
+const WATCHDOG_MS = Number.isFinite(wdEnv) && wdEnv > 0 && wdEnv <= 2147483647 ? wdEnv : 180_000; // raised from 120s when the S33/S37 probes landed (S33 alone holds 6s)
 const watchdog = setTimeout(() => {
   console.error(`boot-check: watchdog timeout (${WATCHDOG_MS / 1000}s) — treating as failure.`);
   process.exit(1); // the 'exit' handler below reaps the server (S21)
@@ -97,20 +98,29 @@ const server = spawn('node', ['server.js'], { cwd: ROOT, env, stdio: ['ignore', 
 // Reap the child on EVERY exit path (S21): process.exit() from the watchdog or a failed-ready
 // branch skips the `finally` below, which is how a week-long orphan held this port. A
 // synchronous kill is allowed inside an 'exit' handler.
-process.on('exit', () => { try { server.kill('SIGTERM'); } catch { /* already gone */ } });
+process.on('exit', () => {
+  try { server.kill('SIGTERM'); } catch { /* already gone */ }
+  // `browser` is declared further down: a TDZ ReferenceError or a dead process lands in the catch.
+  try { browser?.process()?.kill('SIGKILL'); } catch { /* not launched / already gone */ }
+});
+// A signal (Bash/`timeout` kill, CI cancel, Ctrl-C) skips 'exit' unless we exit ourselves. Our
+// listener is registered before puppeteer.launch adds its SIGTERM/SIGHUP one (which closes Chrome
+// but never exits), so ours runs first and the 'exit' handler above reaps both children.
+for (const s of ['SIGTERM', 'SIGHUP', 'SIGINT']) process.once(s, () => process.exit(128 + os.constants.signals[s]));
 let serverErr = '';
 let serverOut = '';
 let serverExited = null; // 'code N' / signal name once the child dies
 server.stderr.on('data', (d) => { serverErr += d.toString(); });
 server.stdout.on('data', (d) => { serverOut += d.toString(); });
-server.once('exit', (code, signal) => { serverExited = signal || `code ${code}`; });
+// 'close' (not 'exit') fires after stdout/stderr are drained, so the early-exit message is complete.
+server.once('close', (code, signal) => { serverExited = signal || `code ${code}`; });
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Ready = OUR child printed server.js's listen-callback line (proof it bound the port) AND is
 // still alive AND answers /api/auth/config. Any responder alone is not enough (M39). Returns
 // null when ready, else a reason; a child that dies early fails at once, not after the timeout.
-const READY_LINE = `Embed Playground ready:  http://localhost:${PORT}`;
+const READY_LINE = `Embed Playground ready:  http://localhost:${PORT}`; // printed by server.js:813 (app.listen callback)
 async function waitForReady(timeoutMs = 8000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
@@ -1701,7 +1711,7 @@ let browser;
 try {
   const notReady = await waitForReady();
   if (notReady) {
-    console.error(`boot-check: ${notReady}\n` + serverErr);
+    console.error(`boot-check: ${notReady}\n` + serverErr + `\n--- server stdout (tail) ---\n${serverOut.slice(-500)}`);
     process.exit(1);
   }
 
